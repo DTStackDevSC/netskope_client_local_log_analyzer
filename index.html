@@ -488,6 +488,7 @@ body {
 .col-msg  { flex: 1; color: var(--text); word-break: break-all; white-space: pre-wrap; }
 
 .lvl-error   { color: var(--error); }
+.lvl-critical { color: var(--error); font-weight: 700; }
 .lvl-warning { color: var(--warning); }
 .lvl-warn    { color: var(--warning); }
 .lvl-info    { color: var(--info); }
@@ -1294,16 +1295,32 @@ body {
 
 <script>
 // ─── Version ─────────────────────────────────────────────────────────────────
-const TOOL_VERSION = '1.29.0';
+const TOOL_VERSION = '1.30.0';
 
-// Parse Netskope R-release tag from version string (e.g. '100.2.3.1410' → 'R141')
+// Parse Netskope R-release tag from version string.
+// The build number / 20 drifts from the real release number (e.g. '143.0.0.2855' gives 142),
+// so when the first component is a plausible release number (>= 100) and within 2 of the
+// build-derived value, trust the first component ('143.0.0.2855' → 'R143'). Otherwise keep
+// the build-derived value (e.g. '100.2.3.1410' → 'R70', unchanged from earlier versions).
 function parseRTag(ver) {
   if (!ver) return null;
   const parts = ver.split('.');
   if (parts.length < 4) return null;
   const build = parseInt(parts[3], 10);
   if (!isFinite(build) || build < 100) return null;
-  return 'R' + Math.floor(build / 20);
+  const buildTag = Math.floor(build / 20);
+  const major = parseInt(parts[0], 10);
+  if (isFinite(major) && major >= 100 && Math.abs(major - buildTag) <= 2) return 'R' + major;
+  return 'R' + buildTag;
+}
+
+// R143+ wraps the AI Discovery payloads in an envelope: { ai_asset: {...}, client_version, host_info, ... }.
+// R141/R142 put ai_agents, browser_extensions, etc. at the top level. Normalize to the flat shape.
+function unwrapAiAsset(raw) {
+  if (raw && typeof raw === 'object' && raw.ai_asset && typeof raw.ai_asset === 'object') {
+    return { ...raw.ai_asset, _meta: { client_version: raw.client_version, timestamp: raw.timestamp, type: raw.type } };
+  }
+  return raw;
 }
 
 let _detectedFindings = []; // cached by renderFindings(), read by copyFindingToCase()
@@ -1319,7 +1336,7 @@ const state = {
   globalLogIndex:   null,   // merged time-sorted rows across all files (built lazily)
   globalSearchMode: false,  // true when All Files toggle is active
   dismissedIssues:  new Set(), // IDs of findings marked reviewed this session
-  activeLevels: new Set(['error','warning','warn','info']),
+  activeLevels: new Set(['critical','error','warning','warn','info']),
   _findingsCache: null,
   searchQuery: '',
   displayTz: '',        // '' = original, else IANA timezone string
@@ -1354,6 +1371,8 @@ const state = {
   zipFilename: null,
   epdlp: null,        // { version, user, deviceId, os, timezone, status, fallback, bypass, policyFingerprint, policyLastLoad }
   aiDiscovery: null,  // parsed ai_discovery_gef_debug.json
+  aiNetTelemetry: null, // parsed ai_net_telemetry_gef_debug.json (R143+)
+  epdlpEncrypted: null, // { name, size } when the nested EPDLP archive is encrypted (R143+)
   logTimeRange: null, // { first: 'YYYY/MM/DD HH:MM:SS', last: '...' } from parsed logs
   pcaps: {},          // filename -> ArrayBuffer for .pcap/.pcapng files
   epdlpEvents: null,  // [{ts, uuid, result, action, rule, isFallback, activityType, srcFile, processName, username}]
@@ -1370,7 +1389,10 @@ let scrollRaf = null;
 //
 // RE_TS captures the full timestamp regardless of decimal length,
 // then .length drives the slice so nothing is hardcoded to 23 chars.
-const LEVELS = new Set(['error','info','warning','warn','debug','trace','verbose']);
+const LEVELS = new Set(['critical','error','info','warning','warn','debug','trace','verbose']);
+// 'critical' (seen in R143 nsdebuglog / nsAuxiSvc.log) is treated as an error-class level in the UI
+const isErrLevel = l => l === 'error' || l === 'critical';
+const lvlLabel   = l => l === 'critical' ? 'CRIT' : String(l).toUpperCase().slice(0,5);
 const RE_TS  = /^(\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}\.\d+) /;
 
 function parseSTAgentLine(line) {
@@ -1635,6 +1657,7 @@ async function loadZip(file) {
   // Clear files from any previous load so stale data cannot bleed into the new parse
   state.files = {};
   state.pcaps = {};
+  state.epdlpEncrypted = null;
   try {
     // Read the raw bytes first via file.arrayBuffer() (modern Blob stream path).
     // Passing a File directly to JSZip uses its internal FileReader path, which
@@ -1662,7 +1685,7 @@ async function loadZip(file) {
       'nssteering.json','nsbwanconfig.json','eventcache.json',
       'nsdeviceid.json','nsdeviceidstatus.json',
       'nsbwandebuglog.log','nsbwandebuglog_old.log','nsbwanclient.log','nsbwanuidebuglog.log',
-      'nsepdlpconfig.json','ai_discovery_gef_debug.json','infiot-client-config.json'];
+      'nsepdlpconfig.json','ai_discovery_gef_debug.json','ai_net_telemetry_gef_debug.json','infiot-client-config.json'];
 
     // Include the primary log + most recent rotated copy (.1.log only).
     // Also include all BWAN client logs (plain + gzip-compressed rotated).
@@ -1701,6 +1724,13 @@ async function loadZip(file) {
       try {
         showLoading('Loading EPDLP diagnostics…');
         const epdlpRaw = await zip.files[epdlpEntry].async('arraybuffer');
+        // R143+: bundles exported from the endpoint encrypt the nested EPDLP archive (no 'PK' ZIP signature).
+        // The tool cannot decrypt it, so flag it and let the findings / EPDLP tab explain what to do.
+        const epdlpMagic = new Uint8Array(epdlpRaw.slice(0, 4));
+        if (!(epdlpMagic[0] === 0x50 && epdlpMagic[1] === 0x4B)) {
+          state.epdlpEncrypted = { name: epdlpEntry.split('/').pop(), size: epdlpRaw.byteLength };
+          throw new Error('EPDLP archive is encrypted');   // handled by the surrounding catch
+        }
         const epdlpZip = await JSZip.loadAsync(epdlpRaw);
         const epdlpTextMap = {
           'config/tenant_config.json': 'epdlp_tenant_config.json',
@@ -1778,6 +1808,7 @@ function processFiles() {
   state.identity = null;
   state.epdlp = null;
   state.aiDiscovery = null;
+  state.aiNetTelemetry = null;
   state.logTimeRange = null;
   state.epdlpEvents = null;
   state.dismissedIssues = new Set();
@@ -2049,7 +2080,7 @@ function processFiles() {
     // ── AI Discovery state extraction ─────────────────────────────────────────
     if (state.files['ai_discovery_gef_debug.json']) {
       try {
-        state.aiDiscovery = JSON.parse(state.files['ai_discovery_gef_debug.json']);
+        state.aiDiscovery = unwrapAiAsset(JSON.parse(state.files['ai_discovery_gef_debug.json']));
         const aid = state.aiDiscovery;
         if (aid) {
           const agentCount = (aid.ai_agents || []).length;
@@ -2063,6 +2094,13 @@ function processFiles() {
             .reduce((s, b) => s + (b.profiles||[]).reduce((ps, p) => ps + (p.extensions||[]).length, 0), 0);
           if (extCount) state.sysinfo['AI Browser Extensions'] = extCount;
         }
+      } catch {}
+    }
+
+    // ── AI network telemetry (R143+) ──────────────────────────────────────────
+    if (state.files['ai_net_telemetry_gef_debug.json']) {
+      try {
+        state.aiNetTelemetry = unwrapAiAsset(JSON.parse(state.files['ai_net_telemetry_gef_debug.json']));
       } catch {}
     }
 
@@ -2222,7 +2260,7 @@ function renderDeviceBar() {
 
 function renderDashboard() {
   const allLogs = Object.values(state.parsedLogs).flat();
-  const errors   = allLogs.filter(r => r.level === 'error').length;
+  const errors   = allLogs.filter(r => isErrLevel(r.level)).length;
   const warnings = allLogs.filter(r => r.level === 'warning' || r.level === 'warn').length;
   const total    = allLogs.length;
 
@@ -2230,14 +2268,14 @@ function renderDashboard() {
   const fileStats = Object.entries(state.parsedLogs).map(([f, rows]) => ({
     file: f,
     total: rows.length,
-    errors: rows.filter(r => r.level === 'error').length,
+    errors: rows.filter(r => isErrLevel(r.level)).length,
     warnings: rows.filter(r => r.level === 'warning' || r.level === 'warn').length,
   })).sort((a,b) => b.total - a.total);
 
   // Top error messages
   const errMap = {};
   for (const r of allLogs) {
-    if (r.level === 'error') {
+    if (isErrLevel(r.level)) {
       const key = r.source + ' ' + r.msg.slice(0, 80);
       errMap[key] = (errMap[key] || 0) + 1;
     }
@@ -2380,6 +2418,81 @@ const ISSUE_PATTERNS = [
     desc: 'Tunnel establishment failed for a session. The client could not bring up the steering tunnel.',
     recommend: 'Runbook: Look at error logs immediately preceding this entry for the root cause. Check gateway reachability and that the client config is valid.',
     source: 'Runbook §Tunnel Management',
+  },
+  {
+    id: 'aux-svc-conn-invalidated', category: 'tunnel',
+    title: 'Auxiliary Service Connection Invalidated',
+    severity: 'medium', icon: '🔌',
+    match: r => /Auxiliary Service Connection invalidated|App Proxy Connection invalidated/i.test(r.msg),
+    desc: 'The Netskope network extension helper or the auxiliary service (stAuxSvc) logged a CRITICAL "Connection invalidated" message, meaning the connection between those components was dropped. Seen in R143 bundles (NEHelper / flushDNSNE in nsdebuglog.log, and nsAuxiSvc.log). A few hits around sleep/wake or an upgrade are expected; hundreds or thousands of hits suggest the auxiliary service is restarting or being blocked.',
+    recommend: 'Check whether the auxiliary service process is running and stable, and whether nsAuxiSvc.log shows errors or restarts at the same times. Look for EDR/MDM tamper-protection or profile changes affecting the Netskope system extension. If the count is large and the user reports steering or DNS problems, attach this bundle to a support case.',
+    source: 'R143 log bundle analysis (nsdebuglog.log / nsAuxiSvc.log)',
+  },
+  {
+    id: 'epdlp-diagnostics-encrypted', category: 'epdlp',
+    title: 'EPDLP Diagnostics Are Encrypted',
+    severity: 'info', icon: '🔒',
+    match: () => false,
+    matchState: s => s.epdlpEncrypted
+      ? `${s.epdlpEncrypted.name} (${(s.epdlpEncrypted.size / 1024).toFixed(0)} KB) has no ZIP signature and is encrypted`
+      : false,
+    desc: 'The nested EPDLP archive in this bundle is encrypted. Bundles saved from the endpoint (tray icon: Export Logs / Save Logs) encrypt it to protect DLP policies, file paths and activity data. This tool runs entirely in the browser without Netskope\'s decryption key, so EPDLP logs, status and config from this bundle are not analyzed and EPDLP findings will not fire.',
+    recommend: 'Decrypt the bundle with LogEssence (it writes decrypted_epdlp-diagnostics_<timestamp>.zip), or collect logs with the WebUI "Collect Logs" action, which decrypts on upload, then load that bundle.',
+    source: 'R143 log bundle / Netskope support guidance',
+  },
+  {
+    id: 'winsock-conn-aborted', category: 'tunnel',
+    title: 'Winsock 10053 — Connection Aborted Locally',
+    severity: 'warning', icon: '✂️',
+    match: r => /failed with (?:error(?: code)?:? ?)?10053\b|WSAECONNABORTED/i.test(r.raw || r.msg),
+    desc: 'Winsock error 10053 (WSAECONNABORTED): software on the local host aborted the connection. Often caused by antivirus/EDR or another network filter severing the socket.',
+    recommend: 'Check for AV/EDR network inspection or a competing network filter driver on the device and add Netskope processes and gateway FQDNs to its exclusions.',
+    source: 'Field escalation (not yet verified against a bundle)',
+  },
+  {
+    id: 'winsock-conn-reset', category: 'tunnel',
+    title: 'Winsock 10054 — Connection Reset by Peer',
+    severity: 'warning', icon: '🔁',
+    match: r => /failed with (?:error(?: code)?:? ?)?10054\b|WSAECONNRESET/i.test(r.raw || r.msg) && !/NSCOM2/i.test(r.raw || r.msg),
+    desc: 'Winsock error 10054 (WSAECONNRESET): the remote end reset the connection. An upstream firewall or the gateway sent a RST. (NSCOM2 IPC resets are covered separately by the NSCOM2 IPC check.)',
+    recommend: 'Check upstream firewall or proxy session timeouts and idle-connection resets between the device and the Netskope gateway; compare timestamps with tunnel disconnect events.',
+    source: 'Field escalation (not yet verified against a bundle)',
+  },
+  {
+    id: 'tunnel-proxy-health-fail', category: 'tunnel',
+    title: 'Tunnel Establishment Failed — Proxy Health Check Failed',
+    severity: 'high', icon: '🛑',
+    match: r => /Failed to establish tunnel to gateway[^\n]*Proxy health check failed/i.test(r.raw || r.msg),
+    desc: 'The tunnel to the gateway could not be established because the upstream forward proxy health check failed. The SWG tunnel cannot form until the proxy path works.',
+    recommend: 'Verify the forward proxy configuration and that it allows the Netskope gateway on 443 (and UDP 443/4500 for DTLS). Check proxy authentication and SSL inspection settings.',
+    source: 'Field escalation (not yet verified against a bundle)',
+  },
+  {
+    id: 'npa-transport-silent-close', category: 'npa',
+    title: 'NPA Transport Socket Closed Silently',
+    severity: 'warning', icon: '🔌',
+    match: r => /neClientTransportHander\.cpp[^\n]*failed with len = 0, error = 0/.test(r.raw || r.msg),
+    desc: 'The NPA transport socket was closed with zero bytes and no error, so the connection ended unexpectedly. Often caused by local AV/EDR blocking or interfering with the client service (stAgentSvc).',
+    recommend: 'Check for AV/EDR interference with stAgentSvc, and correlate with NPA tunnel disconnects around the same timestamps.',
+    source: 'Field escalation (not yet verified against a bundle)',
+  },
+  {
+    id: 'npa-authtoken-read-fail', category: 'npa',
+    title: 'NPA Auth Token File Could Not Be Read',
+    severity: 'high', icon: '🔑',
+    match: r => /nsEncryptedFile[^\n]*Failed to read [^\n]*authtoken\.pem\.enc/i.test(r.raw || r.msg),
+    desc: 'The client could not read its encrypted NPA auth token file. Local client state may be corrupt, which prevents token refresh and can cause NPA re-enrollment to fail.',
+    recommend: 'Restart the client; if it persists, re-enroll the user (log out and back in) or reinstall the client, then confirm the token is created again.',
+    source: 'Field escalation (not yet verified against a bundle)',
+  },
+  {
+    id: 'events-endpoint-bad-response', category: 'ai',
+    title: 'Events Endpoint Response Missing "status" (downloader)',
+    severity: 'medium', icon: '📡',
+    match: r => /read_json failed, error: No such node \(status\)/.test(r.raw || r.msg),
+    desc: 'The client\'s downloader got a response it could not parse (no "status" field) after contacting events.goskope.com. Field guidance links this to the Global Event Forwarder failing to ship AI discovery telemetry. Seen about 1,000 times in an R143 bundle alongside AI signature update failures.',
+    recommend: 'Verify outbound HTTPS access to events.goskope.com:443 with no proxy or SSL inspection altering the response, and check the AI Discovery tab and AI signature findings. If it persists, open a support case with the bundle.',
+    source: 'R143 log bundle / field guidance',
   },
   {
     id: 'dns-resolve-fail', category: 'tunnel',
@@ -4966,7 +5079,10 @@ const GTF_CHECKS = [
     title:'Client using Traffic Management 1.0 — DNS-selected gateway, not GSLB',
     desc:'The SWG tunnel is using a gateway in "gateway-<tenant>.goskope.com" format — Traffic Management v1.0 (DNS geolocation) rather than GSLB RTT-based PoP selection. PoP quality is significantly lower in v1.0 mode.',
     rx:'Check if GSLB is enabled for this tenant (min: R99 SWG, R109 NPA). If C-GSLB-FAIL also fires, resolve the GSLB connectivity issue first. If not, contact Netskope to enable NewEdge Traffic Management 2.0.',
-    pat:'/gateway-[^.]+\\.goskope\\.com/i' },
+    // Traffic Management 1.0 uses gateway-<tenant>.goskope.com. GSLB PoP gateways look like
+    // gateway-<pop>.goskope.com (3 letters + digits, e.g. gateway-nyc2) and appear in GSLB election
+    // lines ("Pop:US-NYC2;...;gateway-nyc2.goskope.com") and DTLS connects, so exclude that shape.
+    pat:'/gateway-(?![a-z]{3}\\d{1,2}\\.)[^.]+\\.goskope\\.com/i' },
 ];
 
 // Parse a GTF logPattern string ("/pat/flags" or "/p1/flags | /p2/flags") into a testable object.
@@ -5209,7 +5325,7 @@ function downloadReport() {
   const uc2 = (state.nsuser?.userConfig) || {};
   const ibTunnelCode = uc2.tunnelStatus != null ? String(uc2.tunnelStatus) : null;
   const ibNpaCode    = uc2.npaStatus    != null ? String(uc2.npaStatus)    : null;
-  const TSTATUS = {'0':'Disabled','8':'Disconnected','21':'Disabled','22':'Connected','1':'Connected'};
+  const TSTATUS = {'0':'Disabled','8':'Disconnected','21':'Disabled','22':'Connected','23':'Connected','1':'Connected'};
   const NSTATUS = {'0':'Active','1':'Connecting','2':'Connected (GW)','3':'Auth Failed','4':'Connected','5':'Connected','6':'Not enrolled'};
   const ibTunnelLabel = ibTunnelCode != null ? (TSTATUS[ibTunnelCode] || `Code ${ibTunnelCode}`) : '—';
   const ibNpaLabel    = ibNpaCode    != null ? (NSTATUS[ibNpaCode]    || `Code ${ibNpaCode}`)    : '—';
@@ -6122,7 +6238,7 @@ function renderSysInfo() {
   const uc2 = (state.nsuser?.userConfig) || {};
   const ibTunnelCode = uc2.tunnelStatus != null ? String(uc2.tunnelStatus) : null;
   const ibNpaCode    = uc2.npaStatus    != null ? String(uc2.npaStatus)    : null;
-  const TSTATUS = {'0':'Disabled','8':'Disconnected','21':'Disabled','22':'Connected','1':'Connected'};
+  const TSTATUS = {'0':'Disabled','8':'Disconnected','21':'Disabled','22':'Connected','23':'Connected','1':'Connected'};
   const NSTATUS = {'0':'Active','1':'Connecting','2':'Connected (GW)','3':'Auth Failed','4':'Connected','5':'Connected','6':'Not enrolled'};
   const ibTunnelLabel = ibTunnelCode != null ? (TSTATUS[ibTunnelCode] || `Code ${ibTunnelCode}`) : '—';
   const ibNpaLabel    = ibNpaCode    != null ? (NSTATUS[ibNpaCode]    || `Code ${ibNpaCode}`)    : '—';
@@ -6324,7 +6440,7 @@ function buildSummaryPanel() {
   const fc = cfg?.failClose || {};
   const id = state.identity || {};
 
-  const TUNNEL_STATUS = { '0': 'Disabled', '8': 'Disconnected', '21': 'Disabled', '22': 'Connected', '1': 'Connected' };
+  const TUNNEL_STATUS = { '0': 'Disabled', '8': 'Disconnected', '21': 'Disabled', '22': 'Connected', '23': 'Connected', '1': 'Connected' };
   const NPA_STATUS    = { '0': 'Active', '1': 'Connecting', '2': 'Connected (GW)', '3': 'Auth Failed', '4': 'Connected', '5': 'Connected', '6': 'Not enrolled' };
 
   const tunnelCode  = uc.tunnelStatus != null ? String(uc.tunnelStatus) : null;
@@ -6384,6 +6500,34 @@ function buildSummaryPanel() {
     pill('Self-protect', hasSelfProt, 'clientConfig · enableClientSelfProtection'),
   ].join('');
 
+  // ── Newer-client feature flags (R141+/R143) ──────────────────────
+  // Shown only when the key exists in nsconfig.json / dem.json, so older bundles are not
+  // misreported as "Off". Keys live under clientConfig or at the nsconfig.json top level.
+  const flagVal = k => cc[k] !== undefined ? cc[k] : cfg?.[k];
+  const isOn    = v => v === true || v === 'true' || v === 1 || v === '1';
+  const optPill = (label, v, hint) => v === undefined ? '' : pill(label, isOn(v), hint);
+  const cfgPill = (label, key, hint) => optPill(label, flagVal(key), hint || ('nsconfig.json · ' + key));
+  const demNP   = state.dem?.networkProbe || {};
+  const featurePills = [
+    cfgPill('AI Discovery',            'enableEndpointAiAssetDiscovery'),
+    cfgPill('AI Guardrail',            'enableEndpointAiGuardRail'),
+    cfgPill('AI net telemetry',        'enableAiAssetNetworkTelemetry'),
+    cfgPill('AI loopback intercept',   'AIInterceptLoopback'),
+    cfgPill('AI loopback inspect',     'AILoopbackPacketInspect'),
+    cfgPill('NPA DNS over TCP',        'nplan6313_dns_over_tcp_win_mac'),
+    cfgPill('NPA glob match',          'npa_enable_pattern_match_app'),
+    cfgPill('NPA wildcard validation', 'npa_enable_wildcard_app_validation'),
+    cfgPill('DEM heartbeat',           'enableDemHeartbeat'),
+    cfgPill('DEM Wi-Fi metrics',       'enableAdvanceDEMWifiMetrics'),
+    optPill('DEM device health',       demNP.networkPathDeviceHealthCollection, 'dem.json · networkProbe.networkPathDeviceHealthCollection'),
+    optPill('DEM process info',        demNP.processInfoCollection,             'dem.json · networkProbe.processInfoCollection'),
+    cfgPill('Encrypted client config', 'encryptClientConfig'),
+    cfgPill('Secure config validation','secure_config_validation'),
+  ].join('');
+  const featureHtml = featurePills
+    ? `<div style="padding:0 12px 8px"><div style="font-size:10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em;margin:6px 0 4px">Newer-client features · only listed when present in the config</div>${featurePills}</div>`
+    : '';
+
   // ── Bundle details ─────────────────────────────────────────────
   const detailRows = [
     ['Host',           s['Hostname'] || s['Host Name']],
@@ -6398,7 +6542,7 @@ function buildSummaryPanel() {
 
   let html = '';
   html += diSection('State at collection time', 'nsuser.conf · userConfig', stateHtml, true);
-  html += diSection('Capability snapshot', 'from config files', `<div style="padding:8px 12px">${pillsHtml}</div>`, true);
+  html += diSection('Capability snapshot', 'from config files', `<div style="padding:8px 12px">${pillsHtml}</div>${featureHtml}`, true);
   if (detailRows.length) html += diSection('Bundle details', '', diKvGrid(detailRows), false);
   return html;
 }
@@ -6485,7 +6629,7 @@ function buildDevClassPanel() {
   const cache = nu.cache || nu;
   const uc    = nu.userConfig || {};
 
-  const TUNNEL_STATUS = { '0': 'Disabled', '8': 'Disconnected', '21': 'Disabled', '22': 'Connected', '1': 'Connected' };
+  const TUNNEL_STATUS = { '0': 'Disabled', '8': 'Disconnected', '21': 'Disabled', '22': 'Connected', '23': 'Connected', '1': 'Connected' };
   const NPA_STATUS    = { '0': 'Active', '1': 'Connecting', '2': 'Connected (GW)', '3': 'Auth Failed', '4': 'Connected', '5': 'Connected', '6': 'Not enrolled' };
 
   const dcStatus = cache.DeviceClassificationStatus || nu.DeviceClassificationStatus || 'not configured';
@@ -7010,6 +7154,7 @@ function toggleLevel(btn) {
       state.activeLevels.delete('verbose');
     } else {
       state.activeLevels.delete(level);
+      if (level === 'error') state.activeLevels.delete('critical');
     }
   } else {
     btn.classList.add(activeClass);
@@ -7022,6 +7167,7 @@ function toggleLevel(btn) {
       state.activeLevels.add('verbose');
     } else {
       state.activeLevels.add(level);
+      if (level === 'error') state.activeLevels.add('critical');
     }
   }
   if (state.globalSearchMode) runGlobalSearch(); else applyFilters();
@@ -7245,7 +7391,7 @@ function _execGlobalSearch() {
     let lastFile = null;
     const rowsHtml = rows.map(r => {
       const lvl      = r.level || 'info';
-      const rowClass = lvl === 'error'                       ? 'level-error'
+      const rowClass = isErrLevel(lvl)                       ? 'level-error'
                      : (lvl === 'warn' || lvl === 'warning') ? 'level-warning'
                      : (lvl === 'debug' || lvl === 'trace')  ? 'level-debug'
                      : 'level-info';
@@ -7257,7 +7403,7 @@ function _execGlobalSearch() {
       }
       return `<div class="log-row ${rowClass}" style="align-items:flex-start">
         <span class="col-ts" style="flex-shrink:0">${esc(formatTsInTz(r.ts, state.displayTz) || '')}</span>
-        <span class="col-lvl lvl-${lvl}" style="flex-shrink:0">${lvl.toUpperCase().slice(0,5)}</span>
+        <span class="col-lvl lvl-${lvl}" style="flex-shrink:0">${lvlLabel(lvl)}</span>
         ${fileChip}<span class="col-msg">${esc(r.msg || r.raw || '')}</span>
       </div>`;
     }).join('');
@@ -7304,7 +7450,7 @@ function _execGlobalSearch() {
     let lastFile = null;
     const rowsHtml = dispRows.map(r => {
       const lvl = r.level || 'info';
-      const rowClass = lvl==='error' ? 'level-error' : (lvl==='warn'||lvl==='warning') ? 'level-warning' : (lvl==='debug'||lvl==='trace') ? 'level-debug' : 'level-info';
+      const rowClass = isErrLevel(lvl) ? 'level-error' : (lvl==='warn'||lvl==='warning') ? 'level-warning' : (lvl==='debug'||lvl==='trace') ? 'level-debug' : 'level-info';
       let fileChip = '';
       if (r.file !== lastFile) {
         fileChip = `<span style="font-size:9px;background:var(--bg3);color:var(--muted);border:1px solid var(--border);border-radius:3px;padding:0 4px;margin-right:5px;flex-shrink:0">${esc(r.file)}</span>`;
@@ -7312,7 +7458,7 @@ function _execGlobalSearch() {
       }
       return `<div class="log-row ${rowClass}" style="align-items:flex-start">
         <span class="col-ts" style="flex-shrink:0">${esc(formatTsInTz(r.ts, state.displayTz) || '')}</span>
-        <span class="col-lvl lvl-${lvl}" style="flex-shrink:0">${lvl.toUpperCase().slice(0,5)}</span>
+        <span class="col-lvl lvl-${lvl}" style="flex-shrink:0">${lvlLabel(lvl)}</span>
         ${fileChip}<span class="col-msg">${esc(r.msg || r.raw || '')}</span>
       </div>`;
     }).join('');
@@ -7371,7 +7517,7 @@ function _execGlobalSearch() {
       const absIdx   = w.start + ri;
       const isMatch  = w.matches.has(absIdx);
       const lvl      = r.level || 'info';
-      const rowClass = lvl === 'error'                      ? 'level-error'
+      const rowClass = isErrLevel(lvl)                      ? 'level-error'
                      : (lvl === 'warn' || lvl === 'warning') ? 'level-warning'
                      : (lvl === 'debug' || lvl === 'trace')  ? 'level-debug'
                      : 'level-info';
@@ -7385,7 +7531,7 @@ function _execGlobalSearch() {
       return `<div class="log-row ${rowClass}${isMatch ? ' gs-match' : ''}" style="${isMatch ? 'background:rgba(227,179,65,0.07);border-left:2px solid var(--warning);padding-left:6px;' : 'padding-left:8px;'}">
         ${isMatch ? '<span style="color:var(--warning);font-size:10px;margin-right:4px;flex-shrink:0">▶</span>' : '<span style="width:14px;flex-shrink:0;display:inline-block"></span>'}
         <span class="col-ts" style="flex-shrink:0">${esc(formatTsInTz(r.ts, state.displayTz) || '')}</span>
-        <span class="col-lvl lvl-${lvl}" style="flex-shrink:0">${lvl.toUpperCase().slice(0,5)}</span>
+        <span class="col-lvl lvl-${lvl}" style="flex-shrink:0">${lvlLabel(lvl)}</span>
         ${fileLabel}
         <span class="col-msg">${msg}</span>
       </div>`;
@@ -7738,7 +7884,7 @@ function paintRows() {
   for (let i = startIdx; i < endIdx; i++) {
     const r = state.filteredRows[i];
     const lvlClass = 'lvl-' + r.level;
-    const rowClass = r.level === 'error' ? 'level-error' :
+    const rowClass = isErrLevel(r.level) ? 'level-error' :
                      (r.level === 'warn' || r.level === 'warning') ? 'level-warning' :
                      r.level === 'debug' || r.level === 'trace' ? 'level-debug' : 'level-info';
 
@@ -8418,6 +8564,18 @@ function renderEpdlpTab() {
   if (!el) return;
 
   const events = state.epdlpEvents;
+  if (!events && state.epdlpEncrypted) {
+    el.innerHTML = `<div style="padding:48px;text-align:center;color:var(--muted)">
+      <div style="font-size:32px;margin-bottom:12px">🔒</div>
+      <div style="font-size:14px;color:var(--text);font-weight:600">EPDLP diagnostics are encrypted</div>
+      <div style="font-size:12px;margin-top:8px;line-height:1.7;max-width:560px;margin-left:auto;margin-right:auto">
+        <code style="font-family:monospace">${esc(state.epdlpEncrypted.name)}</code> (${(state.epdlpEncrypted.size / 1024).toFixed(0)} KB) is encrypted, so EPDLP logs cannot be analyzed here.
+        Decrypt the bundle first with LogEssence (it creates <code style="font-family:monospace">decrypted_epdlp-diagnostics_*.zip</code>),
+        or collect logs with the WebUI “Collect Logs” action, which decrypts them on upload, and load the result.
+      </div>
+    </div>`;
+    return;
+  }
   if (!events) {
     el.innerHTML = `<div style="padding:48px;text-align:center;color:var(--muted)">
       <div style="font-size:32px;margin-bottom:12px">🛡️</div>
@@ -8579,7 +8737,7 @@ const CF_CATALOG = [
   { group: 'SD-WAN / BWAN',  files: ['nsbwanconfig.json','infiot-client-config.json'] },
   { group: 'NPA',             files: ['npaexceptions.json'] },
   { group: 'EPDLP',          files: ['nsepdlpconfig.json','epdlp_status.json','epdlp_local_config.json','epdlp_tenant_config.json','epdlp_AccountData.json','epdlp_sys_log.log'] },
-  { group: 'AI Discovery',   files: ['ai_discovery_gef_debug.json'] },
+  { group: 'AI Discovery',   files: ['ai_discovery_gef_debug.json','ai_net_telemetry_gef_debug.json'] },
   { group: 'Telemetry',      files: ['metrics.json','dem.json','eventcache.json'] },
 ];
 const CF_MAX_LINES = 2000;
@@ -9254,7 +9412,7 @@ function clearData() {
       else state[k] = {};
     } else { state[k] = null; }
   });
-  state.activeLevels = new Set(['error','warning','warn','info']);
+  state.activeLevels = new Set(['critical','error','warning','warn','info']);
   state.filteredRows = [];
   state.searchQuery  = '';
   state.logCompiledRe    = null;
@@ -9577,7 +9735,7 @@ function exportReport() {
     const logRows = Object.entries(state.parsedLogs)
       .sort((a,b) => b[1].length - a[1].length)
       .map(([fname, rows]) => {
-        const errs  = rows.filter(r => r.level==='error').length;
+        const errs  = rows.filter(r => isErrLevel(r.level)).length;
         const warns = rows.filter(r => r.level==='warning'||r.level==='warn').length;
         return `<tr style="border-bottom:1px solid #f0f0f0">
           <td style="padding:2px 8px 2px 0;font-family:monospace;font-size:11px">${H(fname)}</td>
@@ -11746,7 +11904,7 @@ function renderAiDiscovery() {
   const container = document.getElementById('aidiscovery-content');
   if (!container) return;
 
-  if (!state.aiDiscovery) {
+  if (!state.aiDiscovery && !state.aiNetTelemetry) {
     container.innerHTML = `<div style="padding:60px 20px;text-align:center;color:var(--muted)">
       <div style="font-size:52px;margin-bottom:14px;opacity:.5">🤖</div>
       <div style="font-size:15px;font-weight:600;margin-bottom:8px;color:var(--text)">No AI Discovery data</div>
@@ -11755,7 +11913,7 @@ function renderAiDiscovery() {
     return;
   }
 
-  const aid = state.aiDiscovery;
+  const aid = state.aiDiscovery || {};
   const agents      = aid.ai_agents          || [];
   const browserExts = aid.browser_extensions || [];
   const editorExts  = aid.editor_extensions  || [];
@@ -11849,7 +12007,7 @@ function renderAiDiscovery() {
     html += sectionHdr('🤖', 'AI Agents', agents.length);
     for (const agent of agents) {
       const sysId    = String(agent.system_id || '');
-      const meta     = SID_META[sysId] || { color: '#8b949e', label: `ID ${sysId}`, icon: '?', desc: '' };
+      const meta     = SID_META[sysId] || { color: '#8b949e', label: 'AI Agent', icon: '🤖', desc: '' };
       const scanTime = ts2str(agent.timestamp);
       const mcpServers = agent.mcp_servers || [];
       const pi         = agent.process_info;
@@ -11861,6 +12019,7 @@ function renderAiDiscovery() {
         <span style="font-size:16px">${meta.icon}</span>
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            ${agent.display_name ? `<span style="font-size:13px;font-weight:700;color:var(--text)">${esc(agent.display_name)}</span>` : ''}
             <span style="font-size:12px;font-weight:700;color:${meta.color}">${esc(meta.label)}</span>
             <span style="font-size:11px;color:var(--muted)">${esc(meta.desc)}</span>
             <span style="font-family:monospace;font-size:10px;color:var(--muted);background:var(--bg);border:1px solid var(--border);border-radius:3px;padding:0 5px">${esc(sysId)}</span>
@@ -12002,6 +12161,59 @@ function renderAiDiscovery() {
       }
 
       html += `</div>`;
+    }
+  }
+
+  // ── AI Network Telemetry (R143+, ai_net_telemetry_gef_debug.json) ─────────
+  const nt = state.aiNetTelemetry;
+  if (nt && (nt.ai_agents || []).length) {
+    const fmtBytes = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : (n || 0) + ' B';
+    // Aggregate connections per agent and destination (host:port)
+    const byAgent = new Map();
+    let totalConns = 0;
+    for (const ag of nt.ai_agents) {
+      const sid  = String(ag.system_id || '');
+      const name = ag.display_name || ((sid && sid !== '00000000') ? `AI agent (ID ${sid})` : 'Unattributed');
+      const key  = name + '|' + sid;
+      if (!byAgent.has(key)) byAgent.set(key, { name, sid, pi: ag.process_info, dests: new Map() });
+      const rec = byAgent.get(key);
+      for (const c of (ag.connections || [])) {
+        totalConns++;
+        const host = c.dest_hostname || c.dst_ip || '?';
+        const dk   = host + ':' + (c.dst_port || '');
+        const d    = rec.dests.get(dk) || { host, ip: c.dst_ip, port: c.dst_port, n: 0, bin: 0, bout: 0, last: 0 };
+        d.n++; d.bin += c.bytes_in || 0; d.bout += c.bytes_out || 0; d.last = Math.max(d.last, c.timestamp || 0);
+        rec.dests.set(dk, d);
+      }
+    }
+    html += sectionHdr('📡', 'AI Network Telemetry', totalConns);
+    html += `<div style="font-size:11px;color:var(--muted);margin:-4px 0 10px;line-height:1.6">Connections the client attributed to detected AI agents (<code style="font-family:monospace">ai_net_telemetry_gef_debug.json</code>, R143+). “Unattributed” means the connection was not matched to a known agent.</div>`;
+    for (const rec of byAgent.values()) {
+      const dests = [...rec.dests.values()].sort((a, b) => (b.bin + b.bout) - (a.bin + a.bout));
+      const cols  = '1fr 60px 60px 90px 90px 150px';
+      html += `<div style="background:var(--bg2);border:1px solid var(--border);border-left:3px solid #58a6ff;border-radius:0 6px 6px 0;margin-bottom:10px;overflow:hidden">
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg3);border-bottom:1px solid var(--border);flex-wrap:wrap">
+          <span style="font-size:13px;font-weight:700;color:var(--text)">${esc(rec.name)}</span>
+          ${rec.sid ? `<span style="font-family:monospace;font-size:10px;color:var(--muted);background:var(--bg);border:1px solid var(--border);border-radius:3px;padding:0 5px">${esc(rec.sid)}</span>` : ''}
+          ${rec.pi && rec.pi.pname ? `<span style="font-size:11px;color:var(--muted)">Process: <span style="color:var(--text);font-family:monospace">${esc(rec.pi.pname)}</span></span>` : ''}
+          <span style="font-size:11px;color:var(--muted);margin-left:auto">${dests.length} destination${dests.length !== 1 ? 's' : ''}</span>
+        </div>
+        <div style="overflow-x:auto">
+          <div style="display:grid;grid-template-columns:${cols};min-width:560px;background:var(--bg3);border-bottom:1px solid var(--border)">
+            ${tblCell('Destination')}${tblCell('Port')}${tblCell('Conns')}${tblCell('Bytes in')}${tblCell('Bytes out')}${tblCell('Last seen')}
+          </div>`;
+      dests.forEach((d, i) => {
+        const isLast = i === dests.length - 1;
+        html += `<div style="display:grid;grid-template-columns:${cols};min-width:560px;border-bottom:${isLast ? 'none' : '1px solid var(--border)'}">
+            <span style="padding:7px 10px;font-size:12px;color:var(--text);border-right:1px solid var(--border);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(d.ip || '')}">${esc(d.host)}</span>
+            <span style="padding:7px 10px;font-size:11px;color:var(--muted);font-family:monospace;border-right:1px solid var(--border)">${esc(String(d.port || '—'))}</span>
+            <span style="padding:7px 10px;font-size:11px;color:var(--muted);border-right:1px solid var(--border);font-variant-numeric:tabular-nums">${d.n}</span>
+            <span style="padding:7px 10px;font-size:11px;color:var(--muted);border-right:1px solid var(--border);font-variant-numeric:tabular-nums">${esc(fmtBytes(d.bin))}</span>
+            <span style="padding:7px 10px;font-size:11px;color:var(--muted);border-right:1px solid var(--border);font-variant-numeric:tabular-nums">${esc(fmtBytes(d.bout))}</span>
+            <span style="padding:7px 10px;font-size:11px;color:var(--muted)">${esc(ts2str(d.last))}</span>
+          </div>`;
+      });
+      html += `</div></div>`;
     }
   }
 
