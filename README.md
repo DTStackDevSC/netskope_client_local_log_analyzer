@@ -6,12 +6,12 @@ A zero-dependency, single-file HTML diagnostic tool for analyzing Netskope Clien
 
 ## Quick Start
 
-1. Go to the **[`main` branch](../../tree/main)** for the stable release, or **[`beta`](../../tree/beta)** for the latest development version.
-2. Download **`index.html`** from whichever branch you want.
-3. Open it in any modern browser (Chrome, Edge, Firefox, Safari).
-4. Drop a Netskope Client log ZIP onto the drop zone.
+1. Download **`index.html`** from this repo (or the versioned file for the latest release from [`releases/`](releases/)).
+2. Open it in any modern browser (Chrome, Edge, Firefox, Safari).
+3. Drop a Netskope Client log ZIP onto the drop zone.
+4. Start on the **Findings & Recommendations** tab.
 
-`index.html` is always the current version of that branch. Prior releases are archived in the [`releases/`](releases/) folder.
+`index.html` is always the current version. Prior releases are archived in the [`releases/`](releases/) folder.
 
 ---
 
@@ -42,7 +42,7 @@ A pinned header that persists across all tabs, showing the most important contex
 | 🌐 **GSLB** | Gateway selection history and PoP switching analysis |
 | 🔒 **NPA** | Private Access tunnel events and connectivity status |
 | 🛡️ **EPDLP** | Endpoint DLP events extracted from client logs |
-| 🤖 **AI Discovery** | AI app usage detected in steering logs |
+| 🤖 **AI Discovery** | Detected AI agents, browser and editor extensions, local LLM servers, and (R143+) per-agent network telemetry |
 | ⚡ **Flow Path** | Step-by-step connection flow visualization |
 | 📈 **Timeline** | Event timeline and lifecycle strip |
 | 🔬 **PCAP** | Packet capture summary (when included in log bundle) |
@@ -64,11 +64,11 @@ Generate a self-contained HTML diagnostic report from any loaded log bundle — 
 ## Repository Structure
 
 ```
-index.html          ← current version of this branch (download this)
-releases/           ← archived prior releases (netskope_log_analyzer_vX.Y.Z.html)
+index.html          ← current version (download this)
+releases/           ← archived releases (netskope_log_analyzer_vX.Y.Z.html)
 ```
 
-The `main` branch always contains the latest stable release. The `beta` branch contains active development. Prior versions in `releases/` are provided for rollback — download the specific file and open it directly in your browser.
+`index.html` on `main` is always the latest release. Prior versions in `releases/` are provided for rollback — download the specific file and open it directly in your browser.
 
 ---
 
