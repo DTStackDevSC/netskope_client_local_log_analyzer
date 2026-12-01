@@ -92,18 +92,31 @@ body {
 
 /* ── Device bar ── */
 #device-bar {
-  background: var(--bg3);
+  background: var(--bg1);
   border-bottom: 1px solid var(--border);
-  padding: 6px 16px;
+  padding: 8px 16px;
   display: none;
-  gap: 24px;
+  gap: 6px;
   align-items: center;
   flex-wrap: wrap;
   flex-shrink: 0;
 }
-.dev-field { display: flex; align-items: center; gap: 5px; font-size: 12px; }
-.dev-label { color: var(--muted); }
-.dev-value { color: var(--text); font-weight: 500; }
+.dev-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 12px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  transition: border-color 0.12s, background 0.12s;
+  min-width: 68px;
+}
+.dev-chip.clickable { cursor: pointer; }
+.dev-chip:hover { border-color: var(--primary, #58a6ff); background: rgba(88,166,255,0.07); }
+.dev-chip-label { font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.dev-chip-value { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.dev-chip-sub { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; margin-top: 1px; }
 .badge {
   display: inline-flex;
   align-items: center;
@@ -338,6 +351,32 @@ body {
 }
 .fl-fbtn:hover { color: var(--text); border-color: var(--text2,var(--muted)); }
 .fl-fbtn.active { background: rgba(88,166,255,0.12); color: var(--primary); border-color: var(--primary); }
+.fl-gi {
+  padding: 8px 12px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.1s;
+}
+.fl-gi:hover { background: var(--bg2); }
+.fl-gi.sel {
+  background: rgba(88,166,255,0.1);
+  border-left: 3px solid var(--primary);
+  padding-left: 9px;
+}
+.fl-cbtn {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 8px;
+  transition: all 0.12s;
+  white-space: nowrap;
+}
+.fl-cbtn:hover { border-color: var(--primary); color: var(--primary); }
+.fl-cbtn.active { background: rgba(88,166,255,0.12); color: var(--primary); border-color: var(--primary); }
 .fp-mode-btn {
   display: flex;
   flex-direction: column;
@@ -449,6 +488,7 @@ body {
 .col-msg  { flex: 1; color: var(--text); word-break: break-all; white-space: pre-wrap; }
 
 .lvl-error   { color: var(--error); }
+.lvl-critical { color: var(--error); font-weight: 700; }
 .lvl-warning { color: var(--warning); }
 .lvl-warn    { color: var(--warning); }
 .lvl-info    { color: var(--info); }
@@ -981,6 +1021,7 @@ body {
   <div class="tab" data-tab="traffic">🔄 Traffic</div>
   <div class="tab" data-tab="gslb">🌐 GSLB</div>
   <div class="tab" data-tab="npa">🔒 NPA</div>
+  <div class="tab" data-tab="epdlp">🛡️ EPDLP <span class="tab-badge info" id="tab-epdlp-count" style="display:none">0</span></div>
   <div class="tab" data-tab="aidiscovery">🤖 AI Discovery</div>
   <div class="tab" data-tab="flowpath">⚡ Flow Path</div>
   <div class="tab" data-tab="timeline">📈 Timeline</div>
@@ -1024,6 +1065,13 @@ body {
       <select class="file-select" id="log-file-select"></select>
       <button id="log-allfiles-btn" class="filter-btn" onclick="toggleGlobalSearch(this)"
         title="Search across all log files in time order" style="font-size:11px;padding:3px 10px">🌐 All Files</button>
+      <div style="position:relative;flex-shrink:0">
+        <button id="log-findings-btn" class="filter-btn" onclick="toggleFindingsNav()"
+          title="Jump to a pattern match in this log file" style="font-size:11px;padding:3px 10px">📌 Findings <span id="log-findings-count"></span></button>
+        <div id="log-findings-nav" style="display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:500;background:var(--bg2);border:1px solid var(--border);border-radius:8px;min-width:360px;max-height:320px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.25)">
+          <div id="log-findings-nav-inner"></div>
+        </div>
+      </div>
       <input class="search-box" id="log-search" placeholder="🔍  Search logs…" oninput="onSearch()" onkeydown="if(event.key==='Enter'){event.preventDefault();onSearch();}">
       <button type="button" id="log-regex-btn" class="filter-btn" onclick="toggleLogRegex(this)" title="Toggle regular expression search" style="font-size:12px;padding:3px 8px;font-family:monospace">.*</button>
       <button type="button" id="log-invert-btn" class="filter-btn" onclick="toggleLogInvert(this)" title="Invert: show lines NOT matching the search" style="font-size:13px;padding:3px 8px">⊘</button>
@@ -1037,7 +1085,7 @@ body {
         <button class="filter-btn active-error"   data-level="error"   onclick="toggleLevel(this)">ERROR</button>
         <button class="filter-btn active-warning" data-level="warning" onclick="toggleLevel(this)">WARN</button>
         <button class="filter-btn active-info"    data-level="info"    onclick="toggleLevel(this)">INFO</button>
-        <button class="filter-btn active-debug"   data-level="debug"   onclick="toggleLevel(this)">DEBUG</button>
+        <button class="filter-btn"                  data-level="debug"   onclick="toggleLevel(this)">DEBUG</button>
       </div>
       <button id="log-sort-btn" class="filter-btn" onclick="toggleLogSort()" title="Toggle sort order" style="font-size:11px;padding:3px 10px">↓ Newest</button>
       <select id="log-tz-select" class="file-select" title="Display timezone" onchange="onTzChange(this.value)" style="font-size:11px;max-width:160px">
@@ -1108,6 +1156,11 @@ body {
   <!-- NPA -->
   <div class="tab-panel" id="panel-npa">
     <div style="flex:1;overflow-y:auto;padding:16px" id="npa-content"></div>
+  </div>
+
+  <!-- EPDLP Events -->
+  <div class="tab-panel" id="panel-epdlp">
+    <div style="flex:1;overflow-y:auto;padding:16px" id="epdlp-events-content"></div>
   </div>
 
   <!-- AI Discovery -->
@@ -1242,16 +1295,32 @@ body {
 
 <script>
 // ─── Version ─────────────────────────────────────────────────────────────────
-const TOOL_VERSION = '1.23.0';
+const TOOL_VERSION = '1.30.0';
 
-// Parse Netskope R-release tag from version string (e.g. '100.2.3.1410' → 'R141')
+// Parse Netskope R-release tag from version string.
+// The build number / 20 drifts from the real release number (e.g. '143.0.0.2855' gives 142),
+// so when the first component is a plausible release number (>= 100) and within 2 of the
+// build-derived value, trust the first component ('143.0.0.2855' → 'R143'). Otherwise keep
+// the build-derived value (e.g. '100.2.3.1410' → 'R70', unchanged from earlier versions).
 function parseRTag(ver) {
   if (!ver) return null;
   const parts = ver.split('.');
   if (parts.length < 4) return null;
   const build = parseInt(parts[3], 10);
   if (!isFinite(build) || build < 100) return null;
-  return 'R' + Math.floor(build / 20);
+  const buildTag = Math.floor(build / 20);
+  const major = parseInt(parts[0], 10);
+  if (isFinite(major) && major >= 100 && Math.abs(major - buildTag) <= 2) return 'R' + major;
+  return 'R' + buildTag;
+}
+
+// R143+ wraps the AI Discovery payloads in an envelope: { ai_asset: {...}, client_version, host_info, ... }.
+// R141/R142 put ai_agents, browser_extensions, etc. at the top level. Normalize to the flat shape.
+function unwrapAiAsset(raw) {
+  if (raw && typeof raw === 'object' && raw.ai_asset && typeof raw.ai_asset === 'object') {
+    return { ...raw.ai_asset, _meta: { client_version: raw.client_version, timestamp: raw.timestamp, type: raw.type } };
+  }
+  return raw;
 }
 
 let _detectedFindings = []; // cached by renderFindings(), read by copyFindingToCase()
@@ -1267,7 +1336,8 @@ const state = {
   globalLogIndex:   null,   // merged time-sorted rows across all files (built lazily)
   globalSearchMode: false,  // true when All Files toggle is active
   dismissedIssues:  new Set(), // IDs of findings marked reviewed this session
-  activeLevels: new Set(['error','warning','warn','info','debug','trace']),
+  activeLevels: new Set(['critical','error','warning','warn','info']),
+  _findingsCache: null,
   searchQuery: '',
   displayTz: '',        // '' = original, else IANA timezone string
   logHistoFilter: { minMs: 0, maxMs: 0 }, // active time-range brush filter
@@ -1294,12 +1364,18 @@ const state = {
   nsdeviceidstatus: null, // parsed nsdeviceidstatus.json (rule version)
   bwanFlows:     null,  // { tunnelFlows[], directFlows[] } from nsbwandebuglog
   bwanTunnel:    null,  // { hubIp, vip, routes[], pathCount, connected } from nsbwanclient
+  infiotOverlay:     null,  // parsed infiot-overlay.json
+  infiotExclusions:  null,  // parsed infiot-exclusions.json
+  infiotAppx:        null,  // parsed raw_inf_config.json (AppX QoS policies)
   identity: null,     // { username, email, domain, upn, source }
   zipFilename: null,
   epdlp: null,        // { version, user, deviceId, os, timezone, status, fallback, bypass, policyFingerprint, policyLastLoad }
   aiDiscovery: null,  // parsed ai_discovery_gef_debug.json
+  aiNetTelemetry: null, // parsed ai_net_telemetry_gef_debug.json (R143+)
+  epdlpEncrypted: null, // { name, size } when the nested EPDLP archive is encrypted (R143+)
   logTimeRange: null, // { first: 'YYYY/MM/DD HH:MM:SS', last: '...' } from parsed logs
   pcaps: {},          // filename -> ArrayBuffer for .pcap/.pcapng files
+  epdlpEvents: null,  // [{ts, uuid, result, action, rule, isFallback, activityType, srcFile, processName, username}]
 };
 
 const ROW_H = 20;
@@ -1313,7 +1389,10 @@ let scrollRaf = null;
 //
 // RE_TS captures the full timestamp regardless of decimal length,
 // then .length drives the slice so nothing is hardcoded to 23 chars.
-const LEVELS = new Set(['error','info','warning','warn','debug','trace','verbose']);
+const LEVELS = new Set(['critical','error','info','warning','warn','debug','trace','verbose']);
+// 'critical' (seen in R143 nsdebuglog / nsAuxiSvc.log) is treated as an error-class level in the UI
+const isErrLevel = l => l === 'error' || l === 'critical';
+const lvlLabel   = l => l === 'critical' ? 'CRIT' : String(l).toUpperCase().slice(0,5);
 const RE_TS  = /^(\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}\.\d+) /;
 
 function parseSTAgentLine(line) {
@@ -1575,6 +1654,10 @@ function extractConfigInfo(cfg) {
 async function loadZip(file) {
   showLoading('Loading ZIP…');
   state.zipFilename = file.name;
+  // Clear files from any previous load so stale data cannot bleed into the new parse
+  state.files = {};
+  state.pcaps = {};
+  state.epdlpEncrypted = null;
   try {
     // Read the raw bytes first via file.arrayBuffer() (modern Blob stream path).
     // Passing a File directly to JSZip uses its internal FileReader path, which
@@ -1602,7 +1685,7 @@ async function loadZip(file) {
       'nssteering.json','nsbwanconfig.json','eventcache.json',
       'nsdeviceid.json','nsdeviceidstatus.json',
       'nsbwandebuglog.log','nsbwandebuglog_old.log','nsbwanclient.log','nsbwanuidebuglog.log',
-      'nsepdlpconfig.json','ai_discovery_gef_debug.json','infiot-client-config.json'];
+      'nsepdlpconfig.json','ai_discovery_gef_debug.json','ai_net_telemetry_gef_debug.json','infiot-client-config.json'];
 
     // Include the primary log + most recent rotated copy (.1.log only).
     // Also include all BWAN client logs (plain + gzip-compressed rotated).
@@ -1641,6 +1724,13 @@ async function loadZip(file) {
       try {
         showLoading('Loading EPDLP diagnostics…');
         const epdlpRaw = await zip.files[epdlpEntry].async('arraybuffer');
+        // R143+: bundles exported from the endpoint encrypt the nested EPDLP archive (no 'PK' ZIP signature).
+        // The tool cannot decrypt it, so flag it and let the findings / EPDLP tab explain what to do.
+        const epdlpMagic = new Uint8Array(epdlpRaw.slice(0, 4));
+        if (!(epdlpMagic[0] === 0x50 && epdlpMagic[1] === 0x4B)) {
+          state.epdlpEncrypted = { name: epdlpEntry.split('/').pop(), size: epdlpRaw.byteLength };
+          throw new Error('EPDLP archive is encrypted');   // handled by the surrounding catch
+        }
         const epdlpZip = await JSZip.loadAsync(epdlpRaw);
         const epdlpTextMap = {
           'config/tenant_config.json': 'epdlp_tenant_config.json',
@@ -1683,6 +1773,46 @@ async function loadZip(file) {
 
 function processFiles() {
   showLoading('Parsing logs…');
+  // Reset all derived state so a second file load starts clean
+  state.parsedLogs = {};
+  state.currentFile = null;
+  state.filteredRows = [];
+  state.globalLogIndex = null;
+  state.globalSearchMode = false;
+  state.logHistoFilter = { minMs: 0, maxMs: 0 };
+  state.logCompiledRe = null;
+  state.sysinfo = {};
+  state.metrics = null;
+  state.config = null;
+  state.dem = null;
+  state.traffic = null;
+  state.gslb = null;
+  state.gslbFile = null;
+  state.gslbAutoFallback = false;
+  state.npa = null;
+  state.steering = null;
+  state.nsuser = null;
+  state.bypass = null;
+  state.bwan = null;
+  state.npaExceptions = null;
+  state.appInfo = null;
+  state.networkState = null;
+  state.devState = null;
+  state.nsdeviceid = null;
+  state.nsdeviceidstatus = null;
+  state.bwanFlows = null;
+  state.bwanTunnel = null;
+  state.infiotOverlay = null;
+  state.infiotExclusions = null;
+  state.infiotAppx = null;
+  state.identity = null;
+  state.epdlp = null;
+  state.aiDiscovery = null;
+  state.aiNetTelemetry = null;
+  state.logTimeRange = null;
+  state.epdlpEvents = null;
+  state.dismissedIssues = new Set();
+  state._findingsCache = null;
   setTimeout(() => {
     // Parse log files
     const logFiles = Object.keys(state.files).filter(n =>
@@ -1824,6 +1954,14 @@ function processFiles() {
     if (state.files['nsdeviceidstatus.json']) {
       try { state.nsdeviceidstatus = JSON.parse(state.files['nsdeviceidstatus.json']); } catch {}
     }
+    if (state.files['infiot-overlay.json']) {
+      try { state.infiotOverlay = JSON.parse(state.files['infiot-overlay.json']); } catch {}
+    }
+    if (state.files['infiot-exclusions.json']) {
+      try { state.infiotExclusions = JSON.parse(state.files['infiot-exclusions.json']); } catch {}
+    }
+    const _appxSrc = state.files['raw_inf_config.json'] || state.files['inf_config.json'];
+    if (_appxSrc) { try { state.infiotAppx = JSON.parse(_appxSrc); } catch {} }
 
     if (state.files['appInfo.log']) {
       state.appInfo = parseAppInfoLog(state.files['appInfo.log']);
@@ -1894,10 +2032,55 @@ function processFiles() {
       state.epdlp = ep;
     }
 
+    // ── EPDLP policy event parsing ────────────────────────────────────────────
+    {
+      const RE_EL  = /^(\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+)\s+(?:\S+\.cpp:\d+\s+)?\d+\s+\d+\s+\[\w+\]\s*(.*)$/;
+      const RE_ING = /PolicyWorker\s+\d+:\s+evaluating\s+event\s+(\{.*\})\s*$/;
+      const RE_ED  = /PolicyWorker\s+\d+:\s+evaluated\s+event\s+([0-9a-f-]+)\s+with\s+result\s+"(\w+)"\s+with\s+action\s+"(\w+)"(?:\s+for\s+rule\s+"([^"]+)"|\s+and\s+no\s+rules\s+matched)/i;
+      const FALLBACKS = new Set(['Offline fallback', 'Error fallback', 'Max file size fallback']);
+      const logSrcs = ['epdlp_sys_log.log','epdlp_sys_log.1.log','epdlp_sys_log.2.log','epdlp_sys_log.3.log'].filter(f => state.files[f]);
+      if (logSrcs.length) {
+        const evtMap = new Map();
+        const evts = [];
+        for (const f of logSrcs) {
+          for (const line of state.files[f].split('\n')) {
+            const tm = line.match(RE_EL);
+            if (!tm) continue;
+            const [, ts, msg] = tm;
+            let m;
+            if ((m = msg.match(RE_ING))) {
+              try {
+                const j = JSON.parse(m[1]);
+                if (j.event_uuid) evtMap.set(j.event_uuid, j);
+              } catch {}
+            } else if ((m = msg.match(RE_ED))) {
+              const [, uuid, result, action, rule] = m;
+              const inp = evtMap.get(uuid) || {};
+              const r = rule || null;
+              evts.push({
+                ts, uuid, result, action,
+                rule: r || '(no rule matched)',
+                isFallback: FALLBACKS.has(r),
+                activityType: inp.activity_type   || '',
+                srcFile:      inp.source_file_path || '',
+                processName:  inp.process_name     || '',
+                username:     inp.username || inp.os_username || '',
+              });
+              if (evts.length >= 5000) break;
+            }
+          }
+          if (evts.length >= 5000) break;
+        }
+        state.epdlpEvents = evts;
+        const badge = document.getElementById('tab-epdlp-count');
+        if (badge) { badge.textContent = evts.length; badge.style.display = evts.length ? '' : 'none'; }
+      }
+    }
+
     // ── AI Discovery state extraction ─────────────────────────────────────────
     if (state.files['ai_discovery_gef_debug.json']) {
       try {
-        state.aiDiscovery = JSON.parse(state.files['ai_discovery_gef_debug.json']);
+        state.aiDiscovery = unwrapAiAsset(JSON.parse(state.files['ai_discovery_gef_debug.json']));
         const aid = state.aiDiscovery;
         if (aid) {
           const agentCount = (aid.ai_agents || []).length;
@@ -1911,6 +2094,13 @@ function processFiles() {
             .reduce((s, b) => s + (b.profiles||[]).reduce((ps, p) => ps + (p.extensions||[]).length, 0), 0);
           if (extCount) state.sysinfo['AI Browser Extensions'] = extCount;
         }
+      } catch {}
+    }
+
+    // ── AI network telemetry (R143+) ──────────────────────────────────────────
+    if (state.files['ai_net_telemetry_gef_debug.json']) {
+      try {
+        state.aiNetTelemetry = unwrapAiAsset(JSON.parse(state.files['ai_net_telemetry_gef_debug.json']));
       } catch {}
     }
 
@@ -1973,9 +2163,9 @@ function renderAll() {
   document.getElementById('btn-clear').style.display = 'inline-flex';
   document.getElementById('btn-export').style.display = 'inline-flex';
 
+  renderFindings();
   renderDeviceBar();
   renderDashboard();
-  renderFindings();
   renderSysInfo();
   renderTraffic();
   renderGSLB();
@@ -1994,46 +2184,83 @@ function renderAll() {
 
 function renderDeviceBar() {
   const bar = document.getElementById('device-bar');
-  const s = state.sysinfo;
+  if (!bar) return;
+  const s  = state.sysinfo;
   const id = state.identity || {};
-  const fields = [];
 
-  // Best available user identity: UPN from ZIP filename > email from logs > username+domain > raw username
+  const chip = (label, value, sub, { clickable, onclick, valueColor, subColor } = {}) => {
+    if (!value) return '';
+    const cls      = 'dev-chip' + (clickable ? ' clickable' : '');
+    const handler  = onclick ? ` onclick="${onclick}"` : '';
+    const valStyle = valueColor ? ` style="color:${valueColor}"` : '';
+    const subStyle = subColor   ? ` style="color:${subColor}"` : '';
+    return `<div class="${cls}"${handler}>
+      <div class="dev-chip-label">${label}</div>
+      <div class="dev-chip-value"${valStyle}>${esc(String(value))}</div>
+      ${sub ? `<div class="dev-chip-sub"${subStyle}>${esc(String(sub))}</div>` : ''}
+    </div>`;
+  };
+
+  // User
   const userDisplay = id.upn || id.email || s['User Email']
     || (id.username && id.domain ? `${id.username}@${id.domain}` : null)
     || id.username || null;
 
-  if (s['Hostname'])    fields.push(['Host',    s['Hostname']]);
-  if (userDisplay)      fields.push(['User',    userDisplay]);
-  if (s['NS Client Version']) fields.push(['Client', s['NS Client Version']]);
-  if (s['Gateway POP']) fields.push(['Gateway', s['Gateway POP']]);
-  if (s['OS Name'])     fields.push(['OS',      s['OS Name'].replace('Microsoft ','')]);
+  // OS
+  const osName = s['OS Name']?.replace('Microsoft ', '') || null;
+  const osSub  = [osName, s['OS Version']].filter(Boolean).join(' ') || null;
 
-  bar.innerHTML = fields.map(([label, val]) => `
-    <div class="dev-field">
-      <span class="dev-label">${label}</span>
-      <span class="dev-value">${esc(val)}</span>
-    </div>
-  `).join('') +
-  `<div class="dev-field" id="bar-timerange" style="display:none">
-    <span class="dev-label">Log Range</span>
-    <span class="dev-value"></span>
-  </div>` +
-  `<div style="margin-left:auto"></div>`;
+  // Client / R-tag
+  const rTag = parseRTag(s['NS Client Version']) || null;
 
-  const rTag   = parseRTag(s['NS Client Version']);
-  const rangeStr = state.logTimeRange
-    ? ` · ${state.logTimeRange.first.slice(0,10)} ${state.logTimeRange.first.slice(11,16)} → ${state.logTimeRange.last.slice(11,16)}`
-    : '';
-  document.getElementById('header-sub').textContent =
-    s['Hostname'] ? `${s['Hostname']}${rTag ? ' · ' + rTag : ''}${rangeStr}` : 'Loaded';
+  // Tenant
+  const tenantShort = s['Tenant Host']?.replace(/\.goskope\.com$/, '') || null;
+  const tenantSub   = s['Tenant ID'] ? `ID: ${s['Tenant ID']}` : (s['Org Key'] ? `Key: ${s['Org Key']}` : null);
+
+  // Gateway / tunnel
+  const pop          = s['Gateway POP'] || s['Gateway'] || null;
+  const tunnelStatus = s['Tunnel Status'] || null;
+  const isConnected  = tunnelStatus && /connected|up|active/i.test(tunnelStatus) && !/dis/i.test(tunnelStatus);
+  const tunnelColor  = isConnected ? '#3fb950' : (tunnelStatus ? '#f85149' : null);
+
+  // Findings (renderFindings() runs before renderDeviceBar, so _detectedFindings is populated)
+  const found  = _detectedFindings || [];
+  const nHigh  = found.filter(d => d.severity === 'high').length;
+  const nWarn  = found.filter(d => d.severity === 'medium' || d.severity === 'warning').length;
+  const nTotal = found.length;
+  const findVal   = nTotal ? `${nTotal} issue${nTotal > 1 ? 's' : ''}` : 'No issues';
+  const findSub   = nHigh ? `${nHigh} HIGH${nWarn ? ` · ${nWarn} WARN` : ''}` : nWarn ? `${nWarn} WARN` : 'All clear';
+  const findColor = nHigh ? '#f85149' : nWarn ? '#d29922' : '#3fb950';
+
+  // Log range
+  const ltr     = state.logTimeRange;
+  const logRange = ltr ? `${ltr.first.slice(5,10)} → ${ltr.last.slice(5,10)}` : null;
+  const logFiles = Object.keys(state.parsedLogs).length;
+  const logLines = Object.values(state.parsedLogs).reduce((acc, r) => acc + r.length, 0);
+  const logSub   = logFiles ? `${logFiles} file${logFiles !== 1 ? 's' : ''} · ${logLines.toLocaleString()} lines` : null;
+
+  bar.innerHTML = [
+    chip('HOST',      s['Hostname'],        osSub),
+    chip('USER',      userDisplay,          s['Tenant Host'] || null),
+    chip('CLIENT',    s['NS Client Version'], rTag),
+    chip('TENANT',    tenantShort,          tenantSub),
+    chip('GATEWAY',   pop,                  tunnelStatus, { subColor: tunnelColor }),
+    chip('STEERING',  s['Steering Config'], s['Traffic Mode'] || null),
+    chip('FINDINGS',  findVal,              findSub, { clickable: true, onclick: "setActiveTab('findings')", valueColor: findColor }),
+    logRange ? chip('LOG RANGE', logRange, logSub, { clickable: true, onclick: "setActiveTab('logs')" }) : '',
+  ].join('');
 
   bar.style.display = 'flex';
+
+  // Header-sub stays for window title context
+  const rangeStr = ltr ? ` · ${ltr.first.slice(0,10)} ${ltr.first.slice(11,16)} → ${ltr.last.slice(11,16)}` : '';
+  document.getElementById('header-sub').textContent =
+    s['Hostname'] ? `${s['Hostname']}${rTag ? ' · '+rTag : ''}${rangeStr}` : 'Loaded';
 }
 
 function renderDashboard() {
   const allLogs = Object.values(state.parsedLogs).flat();
-  const errors   = allLogs.filter(r => r.level === 'error').length;
+  const errors   = allLogs.filter(r => isErrLevel(r.level)).length;
   const warnings = allLogs.filter(r => r.level === 'warning' || r.level === 'warn').length;
   const total    = allLogs.length;
 
@@ -2041,14 +2268,14 @@ function renderDashboard() {
   const fileStats = Object.entries(state.parsedLogs).map(([f, rows]) => ({
     file: f,
     total: rows.length,
-    errors: rows.filter(r => r.level === 'error').length,
+    errors: rows.filter(r => isErrLevel(r.level)).length,
     warnings: rows.filter(r => r.level === 'warning' || r.level === 'warn').length,
   })).sort((a,b) => b.total - a.total);
 
   // Top error messages
   const errMap = {};
   for (const r of allLogs) {
-    if (r.level === 'error') {
+    if (isErrLevel(r.level)) {
       const key = r.source + ' ' + r.msg.slice(0, 80);
       errMap[key] = (errMap[key] || 0) + 1;
     }
@@ -2191,6 +2418,81 @@ const ISSUE_PATTERNS = [
     desc: 'Tunnel establishment failed for a session. The client could not bring up the steering tunnel.',
     recommend: 'Runbook: Look at error logs immediately preceding this entry for the root cause. Check gateway reachability and that the client config is valid.',
     source: 'Runbook §Tunnel Management',
+  },
+  {
+    id: 'aux-svc-conn-invalidated', category: 'tunnel',
+    title: 'Auxiliary Service Connection Invalidated',
+    severity: 'medium', icon: '🔌',
+    match: r => /Auxiliary Service Connection invalidated|App Proxy Connection invalidated/i.test(r.msg),
+    desc: 'The Netskope network extension helper or the auxiliary service (stAuxSvc) logged a CRITICAL "Connection invalidated" message, meaning the connection between those components was dropped. Seen in R143 bundles (NEHelper / flushDNSNE in nsdebuglog.log, and nsAuxiSvc.log). A few hits around sleep/wake or an upgrade are expected; hundreds or thousands of hits suggest the auxiliary service is restarting or being blocked.',
+    recommend: 'Check whether the auxiliary service process is running and stable, and whether nsAuxiSvc.log shows errors or restarts at the same times. Look for EDR/MDM tamper-protection or profile changes affecting the Netskope system extension. If the count is large and the user reports steering or DNS problems, attach this bundle to a support case.',
+    source: 'R143 log bundle analysis (nsdebuglog.log / nsAuxiSvc.log)',
+  },
+  {
+    id: 'epdlp-diagnostics-encrypted', category: 'epdlp',
+    title: 'EPDLP Diagnostics Are Encrypted',
+    severity: 'info', icon: '🔒',
+    match: () => false,
+    matchState: s => s.epdlpEncrypted
+      ? `${s.epdlpEncrypted.name} (${(s.epdlpEncrypted.size / 1024).toFixed(0)} KB) has no ZIP signature and is encrypted`
+      : false,
+    desc: 'The nested EPDLP archive in this bundle is encrypted. Bundles saved from the endpoint (tray icon: Export Logs / Save Logs) encrypt it to protect DLP policies, file paths and activity data. This tool runs entirely in the browser without Netskope\'s decryption key, so EPDLP logs, status and config from this bundle are not analyzed and EPDLP findings will not fire.',
+    recommend: 'Decrypt the bundle with LogEssence (it writes decrypted_epdlp-diagnostics_<timestamp>.zip), or collect logs with the WebUI "Collect Logs" action, which decrypts on upload, then load that bundle.',
+    source: 'R143 log bundle / Netskope support guidance',
+  },
+  {
+    id: 'winsock-conn-aborted', category: 'tunnel',
+    title: 'Winsock 10053 — Connection Aborted Locally',
+    severity: 'warning', icon: '✂️',
+    match: r => /failed with (?:error(?: code)?:? ?)?10053\b|WSAECONNABORTED/i.test(r.raw || r.msg),
+    desc: 'Winsock error 10053 (WSAECONNABORTED): software on the local host aborted the connection. Often caused by antivirus/EDR or another network filter severing the socket.',
+    recommend: 'Check for AV/EDR network inspection or a competing network filter driver on the device and add Netskope processes and gateway FQDNs to its exclusions.',
+    source: 'Field escalation (not yet verified against a bundle)',
+  },
+  {
+    id: 'winsock-conn-reset', category: 'tunnel',
+    title: 'Winsock 10054 — Connection Reset by Peer',
+    severity: 'warning', icon: '🔁',
+    match: r => /failed with (?:error(?: code)?:? ?)?10054\b|WSAECONNRESET/i.test(r.raw || r.msg) && !/NSCOM2/i.test(r.raw || r.msg),
+    desc: 'Winsock error 10054 (WSAECONNRESET): the remote end reset the connection. An upstream firewall or the gateway sent a RST. (NSCOM2 IPC resets are covered separately by the NSCOM2 IPC check.)',
+    recommend: 'Check upstream firewall or proxy session timeouts and idle-connection resets between the device and the Netskope gateway; compare timestamps with tunnel disconnect events.',
+    source: 'Field escalation (not yet verified against a bundle)',
+  },
+  {
+    id: 'tunnel-proxy-health-fail', category: 'tunnel',
+    title: 'Tunnel Establishment Failed — Proxy Health Check Failed',
+    severity: 'high', icon: '🛑',
+    match: r => /Failed to establish tunnel to gateway[^\n]*Proxy health check failed/i.test(r.raw || r.msg),
+    desc: 'The tunnel to the gateway could not be established because the upstream forward proxy health check failed. The SWG tunnel cannot form until the proxy path works.',
+    recommend: 'Verify the forward proxy configuration and that it allows the Netskope gateway on 443 (and UDP 443/4500 for DTLS). Check proxy authentication and SSL inspection settings.',
+    source: 'Field escalation (not yet verified against a bundle)',
+  },
+  {
+    id: 'npa-transport-silent-close', category: 'npa',
+    title: 'NPA Transport Socket Closed Silently',
+    severity: 'warning', icon: '🔌',
+    match: r => /neClientTransportHander\.cpp[^\n]*failed with len = 0, error = 0/.test(r.raw || r.msg),
+    desc: 'The NPA transport socket was closed with zero bytes and no error, so the connection ended unexpectedly. Often caused by local AV/EDR blocking or interfering with the client service (stAgentSvc).',
+    recommend: 'Check for AV/EDR interference with stAgentSvc, and correlate with NPA tunnel disconnects around the same timestamps.',
+    source: 'Field escalation (not yet verified against a bundle)',
+  },
+  {
+    id: 'npa-authtoken-read-fail', category: 'npa',
+    title: 'NPA Auth Token File Could Not Be Read',
+    severity: 'high', icon: '🔑',
+    match: r => /nsEncryptedFile[^\n]*Failed to read [^\n]*authtoken\.pem\.enc/i.test(r.raw || r.msg),
+    desc: 'The client could not read its encrypted NPA auth token file. Local client state may be corrupt, which prevents token refresh and can cause NPA re-enrollment to fail.',
+    recommend: 'Restart the client; if it persists, re-enroll the user (log out and back in) or reinstall the client, then confirm the token is created again.',
+    source: 'Field escalation (not yet verified against a bundle)',
+  },
+  {
+    id: 'events-endpoint-bad-response', category: 'ai',
+    title: 'Events Endpoint Response Missing "status" (downloader)',
+    severity: 'medium', icon: '📡',
+    match: r => /read_json failed, error: No such node \(status\)/.test(r.raw || r.msg),
+    desc: 'The client\'s downloader got a response it could not parse (no "status" field) after contacting events.goskope.com. Field guidance links this to the Global Event Forwarder failing to ship AI discovery telemetry. Seen about 1,000 times in an R143 bundle alongside AI signature update failures.',
+    recommend: 'Verify outbound HTTPS access to events.goskope.com:443 with no proxy or SSL inspection altering the response, and check the AI Discovery tab and AI signature findings. If it persists, open a support case with the bundle.',
+    source: 'R143 log bundle / field guidance',
   },
   {
     id: 'dns-resolve-fail', category: 'tunnel',
@@ -4391,6 +4693,160 @@ const ISSUE_PATTERNS = [
     recommend: 'Check publisher health in the Netskope console. Verify network path stability between the client and publisher. Check if a network change event is cycling NPA reconnects.',
     source: 'GTF — temporal flap detection',
   },
+
+  // ── SD-WAN GTF Convergence — Chunk 1 patterns ─────────────────────────────
+  {
+    id: 'bwan-keepalive-burst', category: 'sdwan',
+    title: 'SD-WAN Keep-Alive Failures — Rapid Burst Detected',
+    severity: 'high', icon: '💔',
+    match: () => false,
+    matchState: s => {
+      const debugRows = Object.entries(s.parsedLogs)
+        .filter(([k]) => /^nsbwandebug/i.test(k))
+        .flatMap(([, r]) => r);
+      const kaRows = debugRows
+        .filter(r => /keep.alive.*fail|keep alive failed|No rx for/i.test(r.msg))
+        .sort((a, b) => (a.ts || '').localeCompare(b.ts || ''));
+      if (kaRows.length < 3) return false;
+      const tsMs = ts => ts ? Date.parse(ts.slice(0,10).replace(/\//g,'-') + 'T' + ts.slice(11,23) + 'Z') : 0;
+      let burst = false;
+      for (let i = 0; i <= kaRows.length - 3; i++) {
+        if (tsMs(kaRows[i+2].ts) - tsMs(kaRows[i].ts) <= 60000) { burst = true; break; }
+      }
+      if (!burst) return false;
+      return `${kaRows.length} keep-alive failure(s) in nsbwandebuglog — ≥3 within a 60-second window`;
+    },
+    desc: 'The SD-WAN hub keep-alive probes are failing in rapid bursts (≥3 within 60 seconds). This indicates the hub is unreachable or unresponsive. Tunnel teardown is imminent or has occurred, cutting all SD-WAN routed connectivity until the tunnel re-establishes.',
+    recommend: 'Check hub WAN reachability. Verify the firewall allows DTLS/UDP 4500 traffic to the hub IP. Review the SD-WAN panel for correlated tunnel disconnect events. Check hub-side health in the Endpoint SD-WAN management console.',
+    source: 'GTF C-SDWAN-KEEPALIVE',
+  },
+  {
+    id: 'bwan-ssl-loop', category: 'sdwan',
+    title: 'SD-WAN SSL/DTLS Handshake Loop — Stuck Connection',
+    severity: 'high', icon: '🔁',
+    match: () => false,
+    matchState: s => {
+      const clientRows = Object.entries(s.parsedLogs)
+        .filter(([k]) => /^(?:nsbwan|bwan)client/i.test(k))
+        .flatMap(([, r]) => r)
+        .sort((a, b) => (a.ts || '').localeCompare(b.ts || ''));
+      const sslRows = clientRows.filter(r => /ssl.*connect|dtls.*connect|handshake.*start|tls.*handshake/i.test(r.msg));
+      if (sslRows.length < 5) return false;
+      const connRows = clientRows.filter(r => /tunnel.*connected|PATH_COUNT:\s*[1-9]|connected.*tunnel/i.test(r.msg));
+      const tsMs = ts => ts ? Date.parse(ts.slice(0,10).replace(/\//g,'-') + 'T' + ts.slice(11,23) + 'Z') : 0;
+      let stuckMs = 0;
+      let cur = null;
+      for (const r of sslRows) {
+        const ms = tsMs(r.ts);
+        if (!cur) { cur = { start: ms, end: ms, count: 1 }; }
+        else if (ms - cur.end <= 60000) { cur.end = ms; cur.count++; }
+        else { cur = { start: ms, end: ms, count: 1 }; }
+        if (cur.end - cur.start >= 60000) {
+          const hasConnect = connRows.some(c => { const cm = tsMs(c.ts); return cm >= cur.start && cm <= cur.end + 10000; });
+          if (!hasConnect && (cur.end - cur.start) > stuckMs) stuckMs = cur.end - cur.start;
+        }
+      }
+      if (!stuckMs) return false;
+      const fmtMs = ms => ms < 60000 ? Math.round(ms/1000)+'s' : ms < 3600000 ? Math.round(ms/60000)+' min' : Math.round(ms/3600000*10)/10+' hr';
+      return `SD-WAN SSL/DTLS handshake stuck for ${fmtMs(stuckMs)} with no successful connection — tunnel loop detected`;
+    },
+    desc: 'The SD-WAN client is stuck in a sustained SSL/DTLS handshake retry loop with no successful connection for at least 60 seconds. Unlike SWG, SD-WAN has no TCP/TLS fallback, so all SD-WAN routed traffic is dropped during this window.',
+    recommend: 'Verify UDP 443 and UDP 4500 are open to the hub public IP on the local firewall. Check if a firewall or proxy is doing deep-packet inspection on DTLS traffic, which will break the handshake. Review the SD-WAN panel for the hub IP in use.',
+    source: 'GTF C-SDWAN-SSL-LOOP',
+  },
+  {
+    id: 'bwan-url-mismatch', category: 'sdwan',
+    title: 'SD-WAN Enrollment URL Mismatch — Stale Cached Config',
+    severity: 'warning', icon: '🔗',
+    match: () => false,
+    matchState: s => {
+      const bwanUrl = s.bwan?.bwanenrollmenturl || s.bwan?.bwanEnrollmentUrl;
+      const nsConfigUrl = s.config?.bwanenrollmenturl || s.config?.bwanEnrollmentUrl;
+      if (!bwanUrl || !nsConfigUrl) return false;
+      const norm = url => (url || '').replace(/\/$/, '').toLowerCase();
+      if (norm(bwanUrl) === norm(nsConfigUrl)) return false;
+      return `Enrollment URL in nsbwanconfig.json (${bwanUrl}) differs from nsconfig.json (${nsConfigUrl})`;
+    },
+    desc: 'The SD-WAN enrollment URL in nsbwanconfig.json (the client\'s runtime copy) does not match the URL in nsconfig.json (the admin-configured value). This indicates a stale cached SD-WAN config — the client hasn\'t picked up an admin URL change or has been re-enrolled to a different tenant.',
+    recommend: 'Wait ~2 minutes for the SD-WAN client to re-sync config (self-resolving after an admin change). If it persists, re-enroll the SD-WAN client or restart the nsbwanclient service to force a fresh config download.',
+    source: 'GTF W-SDWAN-CONFIG-MISMATCH',
+  },
+  {
+    id: 'bwan-failclose-captive', category: 'sdwan',
+    title: 'SD-WAN Fail-Close Active During Captive Portal Detection',
+    severity: 'high', icon: '🔐',
+    match: () => false,
+    matchState: s => {
+      const infiot = s.files?.['infiot-client-config.json'] || '';
+      if (!infiot) return false;
+      if (!/"failclose_enable"\s*:\s*true/i.test(infiot)) return false;
+      const allRows = Object.values(s.parsedLogs).flat();
+      const captiveHit = allRows.some(r => /captive.*portal|captive.*detect|portal.*detect|cert.*cn.*mismatch|gateway.*cert.*invalid/i.test(r.msg));
+      if (!captiveHit) return false;
+      return 'BWAN fail-close is enabled and a captive portal was detected — all traffic is blocked until the user authenticates to the portal';
+    },
+    desc: 'BWAN fail-close mode is active and the client has detected a captive portal (hotel, airport, or coffee shop Wi-Fi that requires login). With fail-close enabled, ALL traffic is blocked while the tunnel is down — the user cannot reach the captive portal login page to authenticate, creating a connectivity deadlock.',
+    recommend: 'Configure a captive portal grace period in the SD-WAN fail-close policy to temporarily allow HTTP/HTTPS traffic for portal authentication. In the Netskope console, set a captive portal exemption window (recommended: 5–15 minutes). Until then, the user must disable the NS Client, authenticate to the captive portal, then re-enable.',
+    source: 'GTF fail-close + captive portal checks',
+  },
+  {
+    id: 'bwan-sdwan-flap', category: 'sdwan',
+    title: 'SD-WAN Path Flapping — Rapid PATH_COUNT Drops',
+    severity: 'warning', icon: '📉',
+    match: () => false,
+    matchState: s => {
+      const clientRows = Object.entries(s.parsedLogs)
+        .filter(([k]) => /^(?:nsbwan|bwan)client/i.test(k))
+        .flatMap(([, r]) => r)
+        .sort((a, b) => (a.ts || '').localeCompare(b.ts || ''));
+      const dropRows = clientRows.filter(r => /PATH_COUNT:\s*0\b/i.test(r.msg));
+      if (dropRows.length < 2) return false;
+      const tsMs = ts => ts ? Date.parse(ts.slice(0,10).replace(/\//g,'-') + 'T' + ts.slice(11,23) + 'Z') : 0;
+      let rapidDrops = 0;
+      for (let i = 0; i < dropRows.length - 1; i++) {
+        if (tsMs(dropRows[i+1].ts) - tsMs(dropRows[i].ts) <= 180000) rapidDrops++;
+      }
+      if (rapidDrops < 2) return false;
+      const switchRows = clientRows.filter(r => /Switching active hub VIP from/i.test(r.msg));
+      return `${dropRows.length} PATH_COUNT=0 drop(s)${switchRows.length ? `, ${switchRows.length} hub VIP switch(es)` : ''} — rapid SD-WAN path flapping detected`;
+    },
+    desc: 'The SD-WAN active path is repeatedly dropping to 0 (no viable path) with rapid recovery cycles. This pattern indicates persistent WAN instability, intermediate network packet loss, or hub availability issues causing intermittent SD-WAN outages.',
+    recommend: 'Check ISP link health, latency, and packet loss to the hub IP. Verify upstream firewall UDP 4500 session table timers are not too aggressive. If hub VIP switches are also occurring, check the hub group configuration for load balancing vs. primary/backup topology.',
+    source: 'GTF SD-WAN flap detection',
+  },
+
+  // ── Device Details patterns ──────────────────────────────────────────────────
+  {
+    id: 'net-dup-ip', category: 'config',
+    title: 'Duplicate IP Address on Multiple Adapters',
+    severity: 'high', icon: '🔌',
+    match: () => false,
+    matchState: s => {
+      const nics = (s.networkState?.nics || []).filter(n => n.active && n.ip && n.ip !== '127.0.0.1' && !n.ip.startsWith('169.254.'));
+      const seen = {};
+      for (const n of nics) (seen[n.ip] = seen[n.ip] || []).push(n.name);
+      const dups = Object.entries(seen).filter(([, names]) => names.length > 1);
+      if (!dups.length) return false;
+      return dups.map(([ip, names]) => `${ip} on [${names.join(', ')}]`).join('; ');
+    },
+    desc: 'Two or more active network adapters share the same IPv4 address. This causes unpredictable routing and typically indicates a Netskope virtual adapter IP collision with a physical NIC or a misconfigured network stack.',
+    recommend: 'Check Network Adapter settings and the Netskope virtual NIC IP range. If the Netskope adapter (e.g. "Netskope Adapter") shares an IP with a physical interface, look for a DHCP conflict or static IP misconfiguration. Re-enrolling the client or resetting the virtual adapter IP may resolve this.',
+  },
+  {
+    id: 'dem-probe-high-loss', category: 'config',
+    title: 'DEM Probe High Packet Loss',
+    severity: 'warning', icon: '📡',
+    match: () => false,
+    matchState: s => {
+      const results = s.dem?.networkProbe?.results || s.dem?.probeResults || s.dem?.results || [];
+      if (!results.length) return false;
+      const bad = results.filter(r => (r.packet_loss ?? r.packetLoss ?? r.loss ?? 0) > 30);
+      if (!bad.length) return false;
+      return bad.map(r => `${r.target || r.name || 'probe'}: ${r.packet_loss ?? r.packetLoss ?? r.loss}% loss`).join(', ');
+    },
+    desc: 'One or more DEM network probe targets are showing greater than 30% packet loss at the time logs were collected. High probe loss correlates with SWG tunnel instability and slow application performance, and commonly precedes DEM high-RTT alerts.',
+    recommend: 'Run a continuous ping or MTR from the endpoint to each affected probe target. Check ISP link health and upstream path to the Netskope PoP. If a gateway probe target shows loss, check the GSLB assignment in the Netskope tenant and consider re-routing to a closer PoP.',
+  },
 ];
 
 // Category metadata for rendering
@@ -4623,7 +5079,10 @@ const GTF_CHECKS = [
     title:'Client using Traffic Management 1.0 — DNS-selected gateway, not GSLB',
     desc:'The SWG tunnel is using a gateway in "gateway-<tenant>.goskope.com" format — Traffic Management v1.0 (DNS geolocation) rather than GSLB RTT-based PoP selection. PoP quality is significantly lower in v1.0 mode.',
     rx:'Check if GSLB is enabled for this tenant (min: R99 SWG, R109 NPA). If C-GSLB-FAIL also fires, resolve the GSLB connectivity issue first. If not, contact Netskope to enable NewEdge Traffic Management 2.0.',
-    pat:'/gateway-[^.]+\\.goskope\\.com/i' },
+    // Traffic Management 1.0 uses gateway-<tenant>.goskope.com. GSLB PoP gateways look like
+    // gateway-<pop>.goskope.com (3 letters + digits, e.g. gateway-nyc2) and appear in GSLB election
+    // lines ("Pop:US-NYC2;...;gateway-nyc2.goskope.com") and DTLS connects, so exclude that shape.
+    pat:'/gateway-(?![a-z]{3}\\d{1,2}\\.)[^.]+\\.goskope\\.com/i' },
 ];
 
 // Parse a GTF logPattern string ("/pat/flags" or "/p1/flags | /p2/flags") into a testable object.
@@ -4866,7 +5325,7 @@ function downloadReport() {
   const uc2 = (state.nsuser?.userConfig) || {};
   const ibTunnelCode = uc2.tunnelStatus != null ? String(uc2.tunnelStatus) : null;
   const ibNpaCode    = uc2.npaStatus    != null ? String(uc2.npaStatus)    : null;
-  const TSTATUS = {'0':'Disabled','8':'Disconnected','21':'Disabled','22':'Connected','1':'Connected'};
+  const TSTATUS = {'0':'Disabled','8':'Disconnected','21':'Disabled','22':'Connected','23':'Connected','1':'Connected'};
   const NSTATUS = {'0':'Active','1':'Connecting','2':'Connected (GW)','3':'Auth Failed','4':'Connected','5':'Connected','6':'Not enrolled'};
   const ibTunnelLabel = ibTunnelCode != null ? (TSTATUS[ibTunnelCode] || `Code ${ibTunnelCode}`) : '—';
   const ibNpaLabel    = ibNpaCode    != null ? (NSTATUS[ibNpaCode]    || `Code ${ibNpaCode}`)    : '—';
@@ -5160,8 +5619,9 @@ function renderFindingCard(d) {
       <div class="fc-examples" id="fc-ex-${d.id}"${exOpen ? '' : ' style="display:none"'}>
         ${renderExamples(d.examples)}
         <div style="padding:5px 8px;border-top:1px solid var(--border);display:flex;justify-content:flex-end">
-          <button class="fc-log-btn" onclick="jumpToLogViewer(${JSON.stringify(logSearchTerm)})"
-            title="Open Log Viewer pre-filtered to this pattern" style="font-size:10px">↗ Log Viewer</button>
+          <button class="fc-log-btn" data-log-term="${esc(logSearchTerm)}"
+            title="Open Log Viewer pre-filtered to this pattern" style="font-size:10px"
+            onclick="jumpToLogViewer(this.dataset.logTerm)">↗ Log Viewer</button>
         </div>
       </div>` : ''}`;
 
@@ -5238,12 +5698,128 @@ function copyFindingToCase(id, btn) {
 
 function jumpToLogViewer(text) {
   setActiveTab('logs');
+  // Reset modes so the jump always produces a clean plain-text search
+  if (state.globalSearchMode) {
+    const gBtn = document.getElementById('log-allfiles-btn');
+    if (gBtn) toggleGlobalSearch(gBtn);
+  }
+  if (state.logRegexMode) {
+    state.logRegexMode = false;
+    state.logCompiledRe = null;
+    document.getElementById('log-regex-btn')?.classList.remove('regex-active');
+  }
+  if (state.logInvertMode) {
+    state.logInvertMode = false;
+    document.getElementById('log-invert-btn')?.classList.remove('invert-active');
+  }
   const el = document.getElementById('log-search');
   if (el) {
     el.value = text;
     el.dispatchEvent(new Event('input'));
     el.focus();
+    setTimeout(() => {
+      const vp = document.getElementById('log-viewport');
+      if (vp) vp.scrollTop = 0;
+    }, 260);
   }
+}
+
+// ─── Findings Quick-Nav ───────────────────────────────────────────────────────
+let _findingsNavOpen = false;
+
+function toggleFindingsNav() {
+  const nav = document.getElementById('log-findings-nav');
+  if (!nav) return;
+  _findingsNavOpen = !_findingsNavOpen;
+  if (_findingsNavOpen) {
+    buildFindingsNav();
+    nav.style.display = 'block';
+    setTimeout(() => document.addEventListener('click', _closeFindingsNavOutside, { once: true }), 0);
+  } else {
+    nav.style.display = 'none';
+  }
+}
+
+function _closeFindingsNavOutside(e) {
+  const nav = document.getElementById('log-findings-nav');
+  const btn = document.getElementById('log-findings-btn');
+  if (nav && !nav.contains(e.target) && e.target !== btn) {
+    _findingsNavOpen = false;
+    nav.style.display = 'none';
+  }
+}
+
+function buildFindingsNav() {
+  const inner = document.getElementById('log-findings-nav-inner');
+  if (!inner) return;
+
+  if (state.globalSearchMode) {
+    inner.innerHTML = '<div style="padding:12px 14px;color:var(--muted);font-size:12px">Switch to single-file mode to browse findings.</div>';
+    return;
+  }
+  const file = state.currentFile;
+  if (!file || !state.parsedLogs[file]) {
+    inner.innerHTML = '<div style="padding:12px 14px;color:var(--muted);font-size:12px">No log file selected.</div>';
+    return;
+  }
+  if (state._findingsCache?.file === file) {
+    _renderFindingsNavHtml(inner, state._findingsCache.findings);
+    return;
+  }
+
+  inner.innerHTML = '<div style="padding:12px 14px;color:var(--muted);font-size:12px">Scanning…</div>';
+  setTimeout(() => {
+    const rows = state.parsedLogs[file];
+    const SEV_COLOR = { high:'#f85149', medium:'#d29922', warning:'#d29922', low:'#3fb950', info:'#58a6ff' };
+    const findings = [];
+    for (const p of ISSUE_PATTERNS) {
+      if (!p.match) continue;
+      const matches = rows.filter(r => { try { return p.match(r); } catch { return false; } });
+      if (!matches.length) continue;
+      const raw = matches[0].raw || '';
+      const searchTerm = raw
+        .replace(/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}\s*/, '')
+        .replace(/^\[\S+:\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\s*/, '')
+        .slice(0, 80).trim();
+      findings.push({ id: p.id, title: p.title, severity: p.severity, count: matches.length, searchTerm, color: SEV_COLOR[p.severity] || '#888' });
+    }
+    const sevOrder = { high: 0, medium: 1, warning: 2, low: 3, info: 4 };
+    findings.sort((a, b) => (sevOrder[a.severity] ?? 5) - (sevOrder[b.severity] ?? 5));
+    state._findingsCache = { file, findings };
+    _renderFindingsNavHtml(inner, findings);
+  }, 0);
+}
+
+function _renderFindingsNavHtml(inner, findings) {
+  updateFindingsBtn(findings.length);
+  if (!findings.length) {
+    inner.innerHTML = `<div style="padding:12px 14px;color:var(--muted);font-size:12px">No pattern matches in ${esc(state.currentFile || 'this file')}.</div>`;
+    return;
+  }
+  inner.innerHTML = findings.map(f =>
+    `<div data-term="${esc(f.searchTerm)}"
+      style="display:flex;align-items:center;gap:8px;padding:7px 14px;cursor:pointer;border-bottom:1px solid var(--border)"
+      onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background=''">
+      <span style="font-size:9px;font-weight:700;color:${f.color};text-transform:uppercase;min-width:48px">${esc(f.severity)}</span>
+      <span style="flex:1;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.title)}</span>
+      <span style="font-size:10px;color:var(--muted);flex-shrink:0">${f.count.toLocaleString()}×</span>
+    </div>`
+  ).join('');
+  inner.querySelectorAll('[data-term]').forEach(el => {
+    el.addEventListener('click', () => jumpToLogFinding(el.dataset.term));
+  });
+}
+
+function updateFindingsBtn(count) {
+  const span = document.getElementById('log-findings-count');
+  if (span) span.textContent = count ? `(${count})` : '';
+}
+
+function jumpToLogFinding(searchTerm) {
+  _findingsNavOpen = false;
+  const nav = document.getElementById('log-findings-nav');
+  if (nav) nav.style.display = 'none';
+  jumpToLogViewer(searchTerm);
 }
 
 function toggleFindingExamples(id, btn) {
@@ -5442,9 +6018,25 @@ function renderSysInfo() {
   // Enrollment panel
   const enrollFields = ['User Email','Pre-Auth User','Tenant ID','Tenant Host','Org Key','Client Status Code'];
   const enrollRows = enrollFields.map(k => [k, s[k]]).filter(([,v]) => v);
+  const certExpiry = state.config?.cache?.user?.cert_expiry
+                  || state.config?.cache?.device?.cert_expiry
+                  || state.config?.user_cert_expiry
+                  || state.config?.cert_expiry;
+  if (certExpiry) enrollRows.push(['Cert Expiry', certExpiry]);
   let enrollHtml = '';
   if (enrollRows.length) enrollHtml += diSection('Identity', s['Tenant Host'] || s['Tenant ID'] || '', diKvGrid(enrollRows), true);
   if (ds && Object.keys(ds).length) enrollHtml += diSection('Device State', ds['Classification'] || '', diKvGrid(Object.entries(ds)), true);
+  // EPDLP policy details (already parsed from epdlp_status.json)
+  if (state.epdlp?.policyFingerprint || state.epdlp?.policyLastLoad) {
+    const ep = state.epdlp;
+    const epRows = [
+      ep.policyFingerprint ? ['Policy Fingerprint', ep.policyFingerprint.length > 16 ? ep.policyFingerprint.slice(0,16)+'…' : ep.policyFingerprint] : null,
+      ep.policyLastLoad    ? ['Policy Last Load',   ep.policyLastLoad]   : null,
+      ep.processLastStart  ? ['Process Started',    ep.processLastStart] : null,
+      ep.policyUpdateFreq  ? ['Update Frequency',   ep.policyUpdateFreq] : null,
+    ].filter(Boolean);
+    if (epRows.length) enrollHtml += diSection('EPDLP Policy', ep.policyFingerprint?.slice(0,8) || '', diKvGrid(epRows), false);
+  }
   if (enrollHtml) panels.enrollment = { icon: '🔑', label: 'Enrollment', html: enrollHtml };
 
   // Client Config panel
@@ -5579,8 +6171,43 @@ function renderSysInfo() {
       ...(d.networkProbe ? [['Probe Name', esc(d.networkProbe.name)],['Frequency', esc(d.networkProbe.frequency+'m')]] : []),
       ...(d.npa ? [['NPA Targets', esc(d.npa.join(', '))]] : []),
     ];
-    panels.dem = { icon: '📡', label: 'DEM', html: diSection('DEM Configuration', d.demServiceEnabled ? 'Enabled' : 'Disabled', diKvGridRaw(demRows), true) };
+    let demHtml = diSection('DEM Configuration', d.demServiceEnabled ? 'Enabled' : 'Disabled', diKvGridRaw(demRows), true);
+    // Per-probe results table
+    const probeResults = d.networkProbe?.results || d.probeResults || d.results || [];
+    if (probeResults.length) {
+      const totalRtt = probeResults.reduce((sum, r) => sum + (r.rtt_avg ?? r.rttAvg ?? r.rtt ?? 0), 0);
+      const avgRtt = Math.round(totalRtt / probeResults.length);
+      const badCount = probeResults.filter(r => (r.packet_loss ?? r.packetLoss ?? r.loss ?? 0) > 0).length;
+      const metaStr = `${probeResults.length} target${probeResults.length !== 1 ? 's' : ''} · ${avgRtt} ms avg${badCount ? ` · ⚠️ ${badCount} with loss` : ''}`;
+      let tbl = `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px">
+        <thead><tr style="border-bottom:1px solid var(--border)">
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Target</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">RTT avg</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Packet Loss</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Status</th>
+        </tr></thead><tbody>`;
+      for (const r of probeResults) {
+        const rtt  = r.rtt_avg ?? r.rttAvg ?? r.rtt;
+        const loss = r.packet_loss ?? r.packetLoss ?? r.loss ?? 0;
+        const st   = r.status || (loss === 0 ? 'ok' : loss > 30 ? 'unreachable' : 'degraded');
+        const stColor = (st === 'ok' || st === 'reachable') ? '#3fb950' : loss > 30 ? '#f85149' : '#e3b341';
+        const lossColor = loss > 30 ? '#f85149' : loss > 10 ? '#e3b341' : 'inherit';
+        tbl += `<tr style="border-bottom:1px solid var(--border)">
+          <td style="padding:3px 8px;font-family:monospace">${esc(r.target || r.name || '—')}</td>
+          <td style="padding:3px 8px;font-variant-numeric:tabular-nums">${rtt != null ? Math.round(rtt) + ' ms' : '—'}</td>
+          <td style="padding:3px 8px;font-variant-numeric:tabular-nums;color:${lossColor}">${loss}%</td>
+          <td style="padding:3px 8px"><span style="color:${stColor}">●</span> ${esc(st)}</td>
+        </tr>`;
+      }
+      tbl += `</tbody></table></div>`;
+      demHtml += diSection('Probe Results', metaStr, tbl, probeResults.length <= 8);
+    }
+    panels.dem = { icon: '📡', label: 'DEM', html: demHtml };
   }
+
+  // SD-WAN panel
+  const sdwanPanelHtml = buildSdwanPanel();
+  if (sdwanPanelHtml.trim()) panels.sdwan = { icon: '🌐', label: 'SD-WAN', html: sdwanPanelHtml };
 
   // AI Discovery panel
   if (state.aiDiscovery) {
@@ -5603,7 +6230,7 @@ function renderSysInfo() {
 
   // ── Order panels ─────────────────────────────────────────────────
   const orderedPanels = {};
-  ['summary','enrollment','clientconfig','epdlp','steering','devclass','network','apps','bypass','hotfixes','dem','aidiscovery','system'].forEach(k => {
+  ['summary','enrollment','clientconfig','epdlp','steering','devclass','network','apps','bypass','hotfixes','dem','sdwan','aidiscovery','system'].forEach(k => {
     if (panels[k]) orderedPanels[k] = panels[k];
   });
 
@@ -5611,7 +6238,7 @@ function renderSysInfo() {
   const uc2 = (state.nsuser?.userConfig) || {};
   const ibTunnelCode = uc2.tunnelStatus != null ? String(uc2.tunnelStatus) : null;
   const ibNpaCode    = uc2.npaStatus    != null ? String(uc2.npaStatus)    : null;
-  const TSTATUS = {'0':'Disabled','8':'Disconnected','21':'Disabled','22':'Connected','1':'Connected'};
+  const TSTATUS = {'0':'Disabled','8':'Disconnected','21':'Disabled','22':'Connected','23':'Connected','1':'Connected'};
   const NSTATUS = {'0':'Active','1':'Connecting','2':'Connected (GW)','3':'Auth Failed','4':'Connected','5':'Connected','6':'Not enrolled'};
   const ibTunnelLabel = ibTunnelCode != null ? (TSTATUS[ibTunnelCode] || `Code ${ibTunnelCode}`) : '—';
   const ibNpaLabel    = ibNpaCode    != null ? (NSTATUS[ibNpaCode]    || `Code ${ibNpaCode}`)    : '—';
@@ -5813,7 +6440,7 @@ function buildSummaryPanel() {
   const fc = cfg?.failClose || {};
   const id = state.identity || {};
 
-  const TUNNEL_STATUS = { '0': 'Disabled', '8': 'Disconnected', '21': 'Disabled', '22': 'Connected', '1': 'Connected' };
+  const TUNNEL_STATUS = { '0': 'Disabled', '8': 'Disconnected', '21': 'Disabled', '22': 'Connected', '23': 'Connected', '1': 'Connected' };
   const NPA_STATUS    = { '0': 'Active', '1': 'Connecting', '2': 'Connected (GW)', '3': 'Auth Failed', '4': 'Connected', '5': 'Connected', '6': 'Not enrolled' };
 
   const tunnelCode  = uc.tunnelStatus != null ? String(uc.tunnelStatus) : null;
@@ -5873,6 +6500,34 @@ function buildSummaryPanel() {
     pill('Self-protect', hasSelfProt, 'clientConfig · enableClientSelfProtection'),
   ].join('');
 
+  // ── Newer-client feature flags (R141+/R143) ──────────────────────
+  // Shown only when the key exists in nsconfig.json / dem.json, so older bundles are not
+  // misreported as "Off". Keys live under clientConfig or at the nsconfig.json top level.
+  const flagVal = k => cc[k] !== undefined ? cc[k] : cfg?.[k];
+  const isOn    = v => v === true || v === 'true' || v === 1 || v === '1';
+  const optPill = (label, v, hint) => v === undefined ? '' : pill(label, isOn(v), hint);
+  const cfgPill = (label, key, hint) => optPill(label, flagVal(key), hint || ('nsconfig.json · ' + key));
+  const demNP   = state.dem?.networkProbe || {};
+  const featurePills = [
+    cfgPill('AI Discovery',            'enableEndpointAiAssetDiscovery'),
+    cfgPill('AI Guardrail',            'enableEndpointAiGuardRail'),
+    cfgPill('AI net telemetry',        'enableAiAssetNetworkTelemetry'),
+    cfgPill('AI loopback intercept',   'AIInterceptLoopback'),
+    cfgPill('AI loopback inspect',     'AILoopbackPacketInspect'),
+    cfgPill('NPA DNS over TCP',        'nplan6313_dns_over_tcp_win_mac'),
+    cfgPill('NPA glob match',          'npa_enable_pattern_match_app'),
+    cfgPill('NPA wildcard validation', 'npa_enable_wildcard_app_validation'),
+    cfgPill('DEM heartbeat',           'enableDemHeartbeat'),
+    cfgPill('DEM Wi-Fi metrics',       'enableAdvanceDEMWifiMetrics'),
+    optPill('DEM device health',       demNP.networkPathDeviceHealthCollection, 'dem.json · networkProbe.networkPathDeviceHealthCollection'),
+    optPill('DEM process info',        demNP.processInfoCollection,             'dem.json · networkProbe.processInfoCollection'),
+    cfgPill('Encrypted client config', 'encryptClientConfig'),
+    cfgPill('Secure config validation','secure_config_validation'),
+  ].join('');
+  const featureHtml = featurePills
+    ? `<div style="padding:0 12px 8px"><div style="font-size:10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em;margin:6px 0 4px">Newer-client features · only listed when present in the config</div>${featurePills}</div>`
+    : '';
+
   // ── Bundle details ─────────────────────────────────────────────
   const detailRows = [
     ['Host',           s['Hostname'] || s['Host Name']],
@@ -5887,7 +6542,7 @@ function buildSummaryPanel() {
 
   let html = '';
   html += diSection('State at collection time', 'nsuser.conf · userConfig', stateHtml, true);
-  html += diSection('Capability snapshot', 'from config files', `<div style="padding:8px 12px">${pillsHtml}</div>`, true);
+  html += diSection('Capability snapshot', 'from config files', `<div style="padding:8px 12px">${pillsHtml}</div>${featureHtml}`, true);
   if (detailRows.length) html += diSection('Bundle details', '', diKvGrid(detailRows), false);
   return html;
 }
@@ -5974,7 +6629,7 @@ function buildDevClassPanel() {
   const cache = nu.cache || nu;
   const uc    = nu.userConfig || {};
 
-  const TUNNEL_STATUS = { '0': 'Disabled', '8': 'Disconnected', '21': 'Disabled', '22': 'Connected', '1': 'Connected' };
+  const TUNNEL_STATUS = { '0': 'Disabled', '8': 'Disconnected', '21': 'Disabled', '22': 'Connected', '23': 'Connected', '1': 'Connected' };
   const NPA_STATUS    = { '0': 'Active', '1': 'Connecting', '2': 'Connected (GW)', '3': 'Auth Failed', '4': 'Connected', '5': 'Connected', '6': 'Not enrolled' };
 
   const dcStatus = cache.DeviceClassificationStatus || nu.DeviceClassificationStatus || 'not configured';
@@ -6250,6 +6905,166 @@ function buildNpaExceptionsCard() {
   </div>`;
 }
 
+function buildSdwanPanel() {
+  let html = '';
+
+  // ── 0. BWAN Status (nsbwanconfig.json + nsbwanclient) ──
+  const bwan   = state.bwan;
+  const tunnel = state.bwanTunnel;
+  if (bwan || tunnel?.connected) {
+    const enrollUrl = bwan?.bwanenrollmenturl || bwan?.bwanEnrollmentUrl || '—';
+    const connected = tunnel?.connected ? 'Connected' : 'Disconnected';
+    const connColor = tunnel?.connected ? '#3fb950' : '#f85149';
+    const statusRows = [
+      ['Enrollment URL', enrollUrl],
+      ['Tunnel Status',  `<span style="color:${connColor};font-weight:600">${connected}</span>`],
+    ];
+    if (tunnel?.connected) {
+      if (tunnel.hubIp)    statusRows.push(['Hub IP',    tunnel.hubIp]);
+      if (tunnel.vip)      statusRows.push(['Client VIP', tunnel.vip]);
+      if (tunnel.pathCount != null) statusRows.push(['Active Paths', String(tunnel.pathCount)]);
+    }
+    // add any top-level bwan config fields that are informative
+    if (bwan?.site_id || bwan?.siteId)         statusRows.push(['Site ID', bwan.site_id || bwan.siteId]);
+    if (bwan?.tenant_id || bwan?.tenantId)     statusRows.push(['Tenant ID', String(bwan.tenant_id || bwan.tenantId)]);
+    if (bwan?.hub_group || bwan?.hubGroup)     statusRows.push(['Hub Group', bwan.hub_group || bwan.hubGroup]);
+    let bwanHtml = diKvGridRaw(statusRows);
+    if (tunnel?.routes?.length) {
+      bwanHtml += `<div style="font-size:11px;font-weight:600;color:var(--muted);margin-top:10px;margin-bottom:4px">Advertised Routes (${tunnel.routes.length})</div>
+        <div style="font-family:monospace;font-size:11px;max-height:100px;overflow-y:auto;border:1px solid var(--border);border-radius:4px;padding:4px 8px">
+          ${tunnel.routes.slice(0,30).map(r => `${esc(r.cidr||r)} <span style="color:var(--muted)">via ${esc(r.via||'hub')}</span>`).join('<br>')}
+          ${tunnel.routes.length > 30 ? `<br><span style="color:var(--muted)">…and ${tunnel.routes.length-30} more</span>` : ''}
+        </div>`;
+    }
+    const subtitle = tunnel?.connected
+      ? `Connected · hub ${esc(tunnel.hubIp||'?')} · ${tunnel.pathCount != null ? tunnel.pathCount+' path'+( tunnel.pathCount!==1?'s':'') : ''}`
+      : (enrollUrl !== '—' ? `Enrolled · ${enrollUrl}` : 'Not connected');
+    html += diSection('BWAN Status', subtitle, bwanHtml, true);
+  }
+
+  // ── 1. Hub Group Config (infiot-overlay.json) ──
+  const overlay = state.infiotOverlay;
+  if (overlay?.local) {
+    const loc = overlay.local;
+    const idRows = [
+      ['Tenant ID',       loc.tenantID       || '—'],
+      ['Site ID',         loc.siteid          || '—'],
+      ['Hostname',        loc.hostname        || '—'],
+      ['MAC Address',     loc.macaddr         || '—'],
+      ['Overlay IP',      loc.overlayIP       || '—'],
+      ['Overlay Netmask', loc.overlayNetmask  || '—'],
+    ];
+    let hubHtml = diKvGrid(idRows);
+    const hops = loc.nexthop || [];
+    if (hops.length) {
+      hubHtml += `<div style="overflow-x:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:11px">
+        <thead><tr style="border-bottom:1px solid var(--border)">
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Hub IP</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">WAN IP</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Port</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Mode</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Cost</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Group</th>
+        </tr></thead><tbody>
+        ${hops.map(h => `<tr style="border-bottom:1px solid var(--border)">
+          <td style="padding:3px 8px;font-family:monospace">${esc(h.ipv4||'—')}</td>
+          <td style="padding:3px 8px;font-family:monospace">${esc(h.wanip||'—')}</td>
+          <td style="padding:3px 8px">${esc(String(h.port||'—'))}</td>
+          <td style="padding:3px 8px">${esc(h.mode||'—')}</td>
+          <td style="padding:3px 8px">${esc(String(h.cost||'0'))}</td>
+          <td style="padding:3px 8px">${esc(h.groupname||'—')}</td>
+        </tr>`).join('')}
+        </tbody></table></div>`;
+    }
+    html += diSection('Hub Group Config', `${hops.length} hub${hops.length!==1?'s':''} · infiot-overlay.json`, hubHtml, true);
+  }
+
+  // ── 2. AppX Policy (raw_inf_config.json) ──
+  const appx = state.infiotAppx;
+  if (appx?.activated_policies?.[0]?.policy_config) {
+    const ap  = appx.activated_policies[0];
+    const pc  = ap.policy_config;
+    const policyName = ap.apc_name || ap.policy_name || '—';
+    const policies   = pc.pcfg_qos_policies || [];
+    const cosTable   = pc.pcfg_cos_table || [];
+    let appxHtml = diKvGrid([
+      ['Policy Name', policyName],
+      ['QoS Rules',   String(policies.length)],
+      ['CoS Queues',  String(cosTable.length)],
+    ]);
+    if (policies.length) {
+      appxHtml += `<div style="overflow-x:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:11px">
+        <thead><tr style="border-bottom:1px solid var(--border)">
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">#</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Rule Name</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Match Type</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Priority</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Traffic Class</th>
+          <th style="text-align:left;padding:4px 8px;color:var(--muted)">Hub</th>
+        </tr></thead><tbody>
+        ${policies.map((p, i) => {
+          const m = p.qos_match || {};
+          const a = p.qos_action || {};
+          const hub = a.pbr_action?.pbr_next_hop_site || '—';
+          return `<tr style="border-bottom:1px solid var(--border)">
+            <td style="padding:3px 8px;color:var(--muted)">${i+1}</td>
+            <td style="padding:3px 8px">${esc(m.cmap_name||'Unnamed')}</td>
+            <td style="padding:3px 8px">${esc(m.cmap_match_type||'—')}</td>
+            <td style="padding:3px 8px">${esc(String(a.traffic_action?.priority||'—'))}</td>
+            <td style="padding:3px 8px">${esc(String(a.traffic_action?.class||'—'))}</td>
+            <td style="padding:3px 8px">${esc(hub)}</td>
+          </tr>`;
+        }).join('')}
+        </tbody></table></div>`;
+    }
+    html += diSection('AppX Policy', `${policies.length} rules · raw_inf_config.json`, appxHtml, false);
+  }
+
+  // ── 3. Traffic Exclusions (infiot-exclusions.json) ──
+  const excl = state.infiotExclusions;
+  if (excl) {
+    const ipRanges = excl.excluded_ip_ranges || [];
+    const procs    = excl.excluded_process_list || [];
+    let exclHtml = diKvGrid([
+      ['IP Ranges',          String(ipRanges.length)],
+      ['Excluded Processes', String(procs.length)],
+    ]);
+    if (ipRanges.length) {
+      exclHtml += `<div style="font-size:11px;font-weight:600;color:var(--muted);margin-top:10px;margin-bottom:4px">IP Ranges</div>
+        <div style="font-family:monospace;font-size:11px;max-height:120px;overflow-y:auto;border:1px solid var(--border);border-radius:4px;padding:6px 8px">
+          ${ipRanges.map(r => esc(r.cidr || (r.range_start + (r.range_end && r.range_end!==r.range_start ? '–'+r.range_end : '')))).join('<br>')}
+        </div>`;
+    }
+    if (procs.length) {
+      exclHtml += `<div style="font-size:11px;font-weight:600;color:var(--muted);margin-top:10px;margin-bottom:4px">Excluded Processes</div>
+        <div style="font-family:monospace;font-size:11px;max-height:80px;overflow-y:auto;border:1px solid var(--border);border-radius:4px;padding:6px 8px">
+          ${procs.map(p => esc(String(p))).join('<br>')}
+        </div>`;
+    }
+    html += diSection('Traffic Exclusions', `${ipRanges.length} IP range${ipRanges.length!==1?'s':''}, ${procs.length} process${procs.length!==1?'es':''} · infiot-exclusions.json`, exclHtml, false);
+  }
+
+  // ── 4. Keep-Alive Failures (nsbwandebuglog) ──
+  const debugRows = Object.entries(state.parsedLogs)
+    .filter(([k]) => /^nsbwandebug/i.test(k))
+    .flatMap(([, r]) => r);
+  const kaRows = debugRows.filter(r => /keep.alive.*fail|keep alive failed|No rx for/i.test(r.msg));
+  if (kaRows.length) {
+    const kaHtml = `<div style="padding:4px 0 0">
+      <div style="font-size:11px;color:var(--muted);margin-bottom:6px">${kaRows.length} keep-alive failure event${kaRows.length!==1?'s':''} in nsbwandebuglog</div>
+      <div style="font-family:monospace;font-size:11px;max-height:160px;overflow-y:auto;border:1px solid var(--border);border-radius:4px;padding:4px 8px">
+        ${kaRows.slice(0,20).map(r =>
+          `<div style="border-bottom:1px solid var(--border);padding:3px 0"><span style="color:var(--muted)">${esc(r.ts||'')}</span> <span style="color:#f85149">${esc(r.msg||'')}</span></div>`
+        ).join('')}
+        ${kaRows.length > 20 ? `<div style="color:var(--muted);padding:4px 0">…and ${kaRows.length-20} more</div>` : ''}
+      </div>
+    </div>`;
+    html += diSection('Keep-Alive Failures', `${kaRows.length} event${kaRows.length!==1?'s':''}`, kaHtml, kaRows.length >= 3);
+  }
+
+  return html;
+}
+
 function npaExcFilter(q) {
   const term = q.toLowerCase().trim();
   for (const side of ['off', 'on']) {
@@ -6303,7 +7118,7 @@ function populateFileSelect() {
     opt.textContent = `${f} (${state.parsedLogs[f].length.toLocaleString()} lines)`;
     sel.appendChild(opt);
   });
-  sel.onchange = () => { state.currentFile = sel.value; state.logHistoFilter = { minMs: 0, maxMs: 0 }; applyFilters(); updateFlowFilters(); };
+  sel.onchange = () => { state.currentFile = sel.value; state.logHistoFilter = { minMs: 0, maxMs: 0 }; state._findingsCache = null; updateFindingsBtn(0); applyFilters(); updateFlowFilters(); };
   if (files.length > 0) {
     // Default to nsdebuglog.log if present, else first
     const pref = files.find(f => f === 'nsdebuglog.log') || files[0];
@@ -6330,20 +7145,29 @@ function toggleLevel(btn) {
   const activeClass = 'active-' + level;
   if (btn.classList.contains(activeClass)) {
     btn.classList.remove(activeClass);
-    // Add both forms
     if (level === 'warning') {
       state.activeLevels.delete('warning');
       state.activeLevels.delete('warn');
+    } else if (level === 'debug') {
+      state.activeLevels.delete('debug');
+      state.activeLevels.delete('trace');
+      state.activeLevels.delete('verbose');
     } else {
       state.activeLevels.delete(level);
+      if (level === 'error') state.activeLevels.delete('critical');
     }
   } else {
     btn.classList.add(activeClass);
     if (level === 'warning') {
       state.activeLevels.add('warning');
       state.activeLevels.add('warn');
+    } else if (level === 'debug') {
+      state.activeLevels.add('debug');
+      state.activeLevels.add('trace');
+      state.activeLevels.add('verbose');
     } else {
       state.activeLevels.add(level);
+      if (level === 'error') state.activeLevels.add('critical');
     }
   }
   if (state.globalSearchMode) runGlobalSearch(); else applyFilters();
@@ -6567,7 +7391,7 @@ function _execGlobalSearch() {
     let lastFile = null;
     const rowsHtml = rows.map(r => {
       const lvl      = r.level || 'info';
-      const rowClass = lvl === 'error'                       ? 'level-error'
+      const rowClass = isErrLevel(lvl)                       ? 'level-error'
                      : (lvl === 'warn' || lvl === 'warning') ? 'level-warning'
                      : (lvl === 'debug' || lvl === 'trace')  ? 'level-debug'
                      : 'level-info';
@@ -6579,7 +7403,7 @@ function _execGlobalSearch() {
       }
       return `<div class="log-row ${rowClass}" style="align-items:flex-start">
         <span class="col-ts" style="flex-shrink:0">${esc(formatTsInTz(r.ts, state.displayTz) || '')}</span>
-        <span class="col-lvl lvl-${lvl}" style="flex-shrink:0">${lvl.toUpperCase().slice(0,5)}</span>
+        <span class="col-lvl lvl-${lvl}" style="flex-shrink:0">${lvlLabel(lvl)}</span>
         ${fileChip}<span class="col-msg">${esc(r.msg || r.raw || '')}</span>
       </div>`;
     }).join('');
@@ -6626,7 +7450,7 @@ function _execGlobalSearch() {
     let lastFile = null;
     const rowsHtml = dispRows.map(r => {
       const lvl = r.level || 'info';
-      const rowClass = lvl==='error' ? 'level-error' : (lvl==='warn'||lvl==='warning') ? 'level-warning' : (lvl==='debug'||lvl==='trace') ? 'level-debug' : 'level-info';
+      const rowClass = isErrLevel(lvl) ? 'level-error' : (lvl==='warn'||lvl==='warning') ? 'level-warning' : (lvl==='debug'||lvl==='trace') ? 'level-debug' : 'level-info';
       let fileChip = '';
       if (r.file !== lastFile) {
         fileChip = `<span style="font-size:9px;background:var(--bg3);color:var(--muted);border:1px solid var(--border);border-radius:3px;padding:0 4px;margin-right:5px;flex-shrink:0">${esc(r.file)}</span>`;
@@ -6634,7 +7458,7 @@ function _execGlobalSearch() {
       }
       return `<div class="log-row ${rowClass}" style="align-items:flex-start">
         <span class="col-ts" style="flex-shrink:0">${esc(formatTsInTz(r.ts, state.displayTz) || '')}</span>
-        <span class="col-lvl lvl-${lvl}" style="flex-shrink:0">${lvl.toUpperCase().slice(0,5)}</span>
+        <span class="col-lvl lvl-${lvl}" style="flex-shrink:0">${lvlLabel(lvl)}</span>
         ${fileChip}<span class="col-msg">${esc(r.msg || r.raw || '')}</span>
       </div>`;
     }).join('');
@@ -6693,7 +7517,7 @@ function _execGlobalSearch() {
       const absIdx   = w.start + ri;
       const isMatch  = w.matches.has(absIdx);
       const lvl      = r.level || 'info';
-      const rowClass = lvl === 'error'                      ? 'level-error'
+      const rowClass = isErrLevel(lvl)                      ? 'level-error'
                      : (lvl === 'warn' || lvl === 'warning') ? 'level-warning'
                      : (lvl === 'debug' || lvl === 'trace')  ? 'level-debug'
                      : 'level-info';
@@ -6707,7 +7531,7 @@ function _execGlobalSearch() {
       return `<div class="log-row ${rowClass}${isMatch ? ' gs-match' : ''}" style="${isMatch ? 'background:rgba(227,179,65,0.07);border-left:2px solid var(--warning);padding-left:6px;' : 'padding-left:8px;'}">
         ${isMatch ? '<span style="color:var(--warning);font-size:10px;margin-right:4px;flex-shrink:0">▶</span>' : '<span style="width:14px;flex-shrink:0;display:inline-block"></span>'}
         <span class="col-ts" style="flex-shrink:0">${esc(formatTsInTz(r.ts, state.displayTz) || '')}</span>
-        <span class="col-lvl lvl-${lvl}" style="flex-shrink:0">${lvl.toUpperCase().slice(0,5)}</span>
+        <span class="col-lvl lvl-${lvl}" style="flex-shrink:0">${lvlLabel(lvl)}</span>
         ${fileLabel}
         <span class="col-msg">${msg}</span>
       </div>`;
@@ -7060,7 +7884,7 @@ function paintRows() {
   for (let i = startIdx; i < endIdx; i++) {
     const r = state.filteredRows[i];
     const lvlClass = 'lvl-' + r.level;
-    const rowClass = r.level === 'error' ? 'level-error' :
+    const rowClass = isErrLevel(r.level) ? 'level-error' :
                      (r.level === 'warn' || r.level === 'warning') ? 'level-warning' :
                      r.level === 'debug' || r.level === 'trace' ? 'level-debug' : 'level-info';
 
@@ -7732,6 +8556,147 @@ function tlCopyText() {
   });
 }
 
+// ─── EPDLP Events tab ─────────────────────────────────────────────────────────
+let _epdlpFilter = { action: 'all', q: '' };
+
+function renderEpdlpTab() {
+  const el = document.getElementById('epdlp-events-content');
+  if (!el) return;
+
+  const events = state.epdlpEvents;
+  if (!events && state.epdlpEncrypted) {
+    el.innerHTML = `<div style="padding:48px;text-align:center;color:var(--muted)">
+      <div style="font-size:32px;margin-bottom:12px">🔒</div>
+      <div style="font-size:14px;color:var(--text);font-weight:600">EPDLP diagnostics are encrypted</div>
+      <div style="font-size:12px;margin-top:8px;line-height:1.7;max-width:560px;margin-left:auto;margin-right:auto">
+        <code style="font-family:monospace">${esc(state.epdlpEncrypted.name)}</code> (${(state.epdlpEncrypted.size / 1024).toFixed(0)} KB) is encrypted, so EPDLP logs cannot be analyzed here.
+        Decrypt the bundle first with LogEssence (it creates <code style="font-family:monospace">decrypted_epdlp-diagnostics_*.zip</code>),
+        or collect logs with the WebUI “Collect Logs” action, which decrypts them on upload, and load the result.
+      </div>
+    </div>`;
+    return;
+  }
+  if (!events) {
+    el.innerHTML = `<div style="padding:48px;text-align:center;color:var(--muted)">
+      <div style="font-size:32px;margin-bottom:12px">🛡️</div>
+      <div style="font-size:14px">No epdlp_sys_log.log present in this bundle.</div>
+      <div style="font-size:12px;margin-top:6px">EPDLP event logs are included when the endpoint runs R115+ with EPDLP licensed.</div>
+    </div>`;
+    return;
+  }
+  if (!events.length) {
+    el.innerHTML = `<div style="padding:48px;text-align:center;color:var(--muted)">
+      <div style="font-size:32px;margin-bottom:12px">🛡️</div>
+      <div style="font-size:14px">epdlp_sys_log.log found but contains no policy evaluation events.</div>
+      <div style="font-size:12px;margin-top:6px">Events only appear when EPDLP has inspected file operations.</div>
+    </div>`;
+    return;
+  }
+
+  const blocked  = events.filter(e => e.action === 'block').length;
+  const alerted  = events.filter(e => e.action === 'alert').length;
+  const allowed  = events.filter(e => e.action === 'allow').length;
+  const readonly = events.filter(e => e.action === 'readonly').length;
+  const noMatch  = events.filter(e => e.result === 'noMatch').length;
+  const fallbks  = events.filter(e => e.isFallback).length;
+
+  let filtered = events;
+  const fa = _epdlpFilter.action;
+  if (fa === 'nomatch') filtered = filtered.filter(e => e.result === 'noMatch');
+  else if (fa !== 'all') filtered = filtered.filter(e => e.action === fa);
+  if (_epdlpFilter.q) {
+    const q = _epdlpFilter.q.toLowerCase();
+    filtered = filtered.filter(e =>
+      (e.rule        || '').toLowerCase().includes(q) ||
+      (e.srcFile     || '').toLowerCase().includes(q) ||
+      (e.processName || '').toLowerCase().includes(q) ||
+      (e.username    || '').toLowerCase().includes(q) ||
+      (e.activityType|| '').toLowerCase().includes(q)
+    );
+  }
+
+  const AC = { block:'#f85149', alert:'#d29922', allow:'#3fb950', readonly:'#79c0ff', userAlert:'#e3b341' };
+  const AL = { block:'Blocked', alert:'Alerted', allow:'Allowed', readonly:'ReadOnly', userAlert:'User Alert' };
+  const ac = a => AC[a] || 'var(--muted)';
+  const al = a => AL[a] || a || '—';
+
+  const btn = (id, label, count) => {
+    const active = _epdlpFilter.action === id;
+    return `<button onclick="epdlpSetFilter('${id}')" style="padding:4px 10px;border-radius:3px;border:1px solid var(--border);cursor:pointer;font-size:11px;background:${active?'var(--primary)':'var(--surface)'};color:${active?'#000':'var(--text)'};">${label} (${count})</button>`;
+  };
+
+  const truncated = events.length >= 5000;
+  const shown = Math.min(filtered.length, 500);
+
+  el.innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px">
+      <div>
+        <span style="font-size:14px;font-weight:600">${events.length.toLocaleString()} evaluation${events.length!==1?'s':''}</span>
+        ${truncated ? `<span style="font-size:11px;color:#d29922;margin-left:8px">⚠ capped at 5,000</span>` : ''}
+      </div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px">
+        ${blocked  ? `<span style="color:#f85149">● ${blocked} blocked</span>` : ''}
+        ${alerted  ? `<span style="color:#d29922">● ${alerted} alerted</span>` : ''}
+        ${allowed  ? `<span style="color:#3fb950">● ${allowed} allowed</span>` : ''}
+        ${readonly ? `<span style="color:#79c0ff">● ${readonly} read-only</span>` : ''}
+        ${noMatch  ? `<span style="color:var(--muted)">● ${noMatch} no match</span>` : ''}
+        ${fallbks  ? `<span style="color:#bc8cff">● ${fallbks} fallback</span>` : ''}
+      </div>
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:12px;align-items:center;flex-wrap:wrap">
+      ${btn('all',     'All',     events.length)}
+      ${blocked  ? btn('block',   'Blocked',  blocked)  : ''}
+      ${alerted  ? btn('alert',   'Alerted',  alerted)  : ''}
+      ${allowed  ? btn('allow',   'Allowed',  allowed)  : ''}
+      ${readonly ? btn('readonly','ReadOnly', readonly) : ''}
+      ${noMatch  ? btn('nomatch', 'No Match', noMatch)  : ''}
+      <input id="epdlp-search" class="search-box" placeholder="🔍 Rule, file, process, user…"
+        value="${esc(_epdlpFilter.q)}"
+        oninput="epdlpSearch(this.value)"
+        style="margin-left:auto;width:260px;font-size:12px;padding:4px 8px">
+    </div>
+    ${filtered.length !== events.length ? `<div style="font-size:11px;color:var(--muted);margin-bottom:6px">${filtered.length.toLocaleString()} matching</div>` : ''}
+    <div style="overflow-x:auto">
+      <table style="width:100%;border-collapse:collapse;font-size:12px;min-width:800px">
+        <thead><tr style="border-bottom:2px solid var(--border)">
+          <th style="text-align:left;padding:6px 10px;color:var(--muted);font-weight:600;white-space:nowrap">Timestamp</th>
+          <th style="text-align:left;padding:6px 10px;color:var(--muted);font-weight:600">Action</th>
+          <th style="text-align:left;padding:6px 10px;color:var(--muted);font-weight:600">Result</th>
+          <th style="text-align:left;padding:6px 10px;color:var(--muted);font-weight:600">Rule</th>
+          <th style="text-align:left;padding:6px 10px;color:var(--muted);font-weight:600">Activity</th>
+          <th style="text-align:left;padding:6px 10px;color:var(--muted);font-weight:600">File / Source</th>
+          <th style="text-align:left;padding:6px 10px;color:var(--muted);font-weight:600">Process</th>
+        </tr></thead>
+        <tbody>
+          ${filtered.slice(0, 500).map(e => `<tr style="border-bottom:1px solid var(--border)">
+            <td style="padding:5px 10px;font-family:monospace;font-size:10px;white-space:nowrap;color:var(--muted)">${esc(e.ts)}</td>
+            <td style="padding:5px 10px;white-space:nowrap">
+              <span style="color:${ac(e.action)};font-weight:600;font-size:11px">${al(e.action)}</span>
+              ${e.isFallback ? `<span style="color:#bc8cff;font-size:10px;margin-left:4px">fallback</span>` : ''}
+            </td>
+            <td style="padding:5px 10px;font-size:11px;color:${e.result==='match'?'#3fb950':'var(--muted)'}">${esc(e.result||'—')}</td>
+            <td style="padding:5px 10px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(e.rule)}">${esc(e.rule||'—')}</td>
+            <td style="padding:5px 10px;font-size:11px;color:var(--muted);white-space:nowrap">${esc(e.activityType||'—')}</td>
+            <td style="padding:5px 10px;font-family:monospace;font-size:10px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(e.srcFile)}">${esc(e.srcFile||'—')}</td>
+            <td style="padding:5px 10px;font-size:11px;color:var(--muted);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(e.processName)}">${esc(e.processName||'—')}</td>
+          </tr>`).join('')}
+          ${!filtered.length ? `<tr><td colspan="7" style="padding:32px;text-align:center;color:var(--muted)">No events match the current filter</td></tr>` : ''}
+          ${filtered.length > 500 ? `<tr><td colspan="7" style="padding:8px 10px;color:var(--muted);text-align:center;font-size:11px">…${(filtered.length-500).toLocaleString()} more — narrow with search or action filter</td></tr>` : ''}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function epdlpSetFilter(action) {
+  _epdlpFilter.action = action;
+  renderEpdlpTab();
+}
+
+function epdlpSearch(q) {
+  _epdlpFilter.q = q;
+  renderEpdlpTab();
+}
+
 // ─── Tabs ─────────────────────────────────────────────────────────────────────
 function setActiveTab(tab) {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
@@ -7744,6 +8709,7 @@ function setActiveTab(tab) {
   if (tab === 'timeline') setTimeout(renderTimeline, 0);
   if (tab === 'configfiles') setTimeout(renderConfigFiles, 0);
   if (tab === 'pcap') setTimeout(renderPcapTab, 0);
+  if (tab === 'epdlp') setTimeout(renderEpdlpTab, 0);
 }
 
 function toggleBetaTabs(enabled) {
@@ -7771,7 +8737,7 @@ const CF_CATALOG = [
   { group: 'SD-WAN / BWAN',  files: ['nsbwanconfig.json','infiot-client-config.json'] },
   { group: 'NPA',             files: ['npaexceptions.json'] },
   { group: 'EPDLP',          files: ['nsepdlpconfig.json','epdlp_status.json','epdlp_local_config.json','epdlp_tenant_config.json','epdlp_AccountData.json','epdlp_sys_log.log'] },
-  { group: 'AI Discovery',   files: ['ai_discovery_gef_debug.json'] },
+  { group: 'AI Discovery',   files: ['ai_discovery_gef_debug.json','ai_net_telemetry_gef_debug.json'] },
   { group: 'Telemetry',      files: ['metrics.json','dem.json','eventcache.json'] },
 ];
 const CF_MAX_LINES = 2000;
@@ -8441,12 +9407,12 @@ fileInput.addEventListener('change', () => {
 function clearData() {
   Object.keys(state).forEach(k => {
     if (typeof state[k] === 'object' && state[k] !== null) {
-      if (state[k] instanceof Set) state[k] = new Set(['error','warning','warn','info','debug','trace']);
+      if (state[k] instanceof Set) state[k] = new Set(['error','warning','warn','info']);
       else if (Array.isArray(state[k])) state[k] = [];
       else state[k] = {};
     } else { state[k] = null; }
   });
-  state.activeLevels = new Set(['error','warning','warn','info','debug','trace']);
+  state.activeLevels = new Set(['critical','error','warning','warn','info']);
   state.filteredRows = [];
   state.searchQuery  = '';
   state.logCompiledRe    = null;
@@ -8455,8 +9421,17 @@ function clearData() {
   state.dismissedIssues  = new Set();
   state.globalLogIndex   = null;
   state.globalSearchMode = true;
+  state._findingsCache   = null;
   const gBtn = document.getElementById('log-allfiles-btn');
   if (gBtn) gBtn.classList.add('active');
+  // Reset level filter buttons to reflect new defaults (DEBUG off)
+  document.querySelectorAll('#level-filters .filter-btn').forEach(b => {
+    const lvl = b.dataset.level;
+    const active = (lvl !== 'debug');
+    b.classList.toggle('active-' + lvl, active);
+    if (lvl === 'warning') b.classList.toggle('active-warning', active);
+  });
+  updateFindingsBtn(0);
   const sp = document.getElementById('log-single-pane');
   const gp = document.getElementById('log-global-pane');
   if (sp) sp.style.display = 'none';
@@ -8475,252 +9450,384 @@ function clearData() {
 
 // ─── Export Report ────────────────────────────────────────────────────────────
 function exportReport() {
-  const lines = [];
   const s = state.sysinfo;
-  const hr = (char = '─', w = 72) => char.repeat(w);
-  const section = title => {
-    lines.push('', hr(), `  ${title}`, hr(), '');
-  };
-  const row = (key, val) => val != null && val !== '' && lines.push(`  ${key.padEnd(28)} ${val}`);
-  const indent = (text, pad = 4) => lines.push(' '.repeat(pad) + text);
+  const H = t => t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
-  // ── Header ────────────────────────────────────────────────────────────────
-  lines.push(hr('═'));
-  lines.push('  NETSKOPE CLIENT DIAGNOSTIC REPORT');
-  lines.push(`  Generated: ${new Date().toISOString().replace('T',' ').slice(0,19)} UTC`);
-  if (state.zipFilename) lines.push(`  Source ZIP: ${state.zipFilename}`);
-  lines.push(hr('═'));
-
-  // ── Device Info ───────────────────────────────────────────────────────────
-  section('DEVICE INFORMATION');
-  const devFields = ['Hostname','OS Name','OS Version','System Model','System Manufacturer',
-    'Processor','Total Physical Memory','Available Physical Memory',
-    'System Boot Time','Time Zone','Domain','Serial Number'];
-  devFields.forEach(k => row(k + ':', s[k]));
-
-  // ── Netskope Client ───────────────────────────────────────────────────────
-  section('NETSKOPE CLIENT');
-  const nsFields = ['NS Client Version','Tenant ID','Tenant Host','Org Key','Gateway',
-    'Gateway POP','Tunnel Status','Steering Config','Client Config','Traffic Mode',
-    'User Email','UPN','Pre-Auth User','Fail Close','Last Connected IP',
-    'Tunnel Status Code','NPA Status Code','Client Status Code','Device Classification'];
-  nsFields.forEach(k => row(k + ':', s[k]));
-  if (state.identity) {
-    const id = state.identity;
-    if (id.email) row('Identity (Email):', id.email);
-    if (id.upn)   row('Identity (UPN):', id.upn);
-    if (id.domain) row('Domain:', id.domain);
-  }
-
-  // ── Detected Issues ───────────────────────────────────────────────────────
-  section('DETECTED ISSUES');
+  // ── Collect findings ──────────────────────────────────────────────────────
   const allLogs = Object.values(state.parsedLogs).flat();
   const detected = [];
   for (const pattern of ISSUE_PATTERNS) {
     if (pattern.matchConfig) {
-      try { if (pattern.matchConfig(state.config)) detected.push({ ...pattern, count:1, detail:null }); } catch {}
+      try { if (pattern.matchConfig(state.config)) detected.push({ ...pattern, count:1, detail:null, examples:[] }); } catch {}
       continue;
     }
     if (pattern.matchState) {
       try {
         const r = pattern.matchState(state);
-        if (r) detected.push({ ...pattern, count:1, detail: typeof r === 'string' ? r : null });
+        if (r) detected.push({ ...pattern, count:1, detail: typeof r === 'string' ? r : null, examples:[] });
       } catch {}
       continue;
     }
     const matches = allLogs.filter(r => { try { return pattern.match(r); } catch { return false; } });
     if (matches.length) {
       const detail = pattern.summarize ? pattern.summarize(matches) : null;
-      detected.push({ ...pattern, count: matches.length, detail,
-        examples: matches.slice(0,3).map(r => r.raw) });
+      detected.push({ ...pattern, count: matches.length, detail, examples: matches.slice(0,2).map(r => r.raw) });
     }
   }
   const sevOrder = { high: 0, medium: 1, warning: 2, low: 3, info: 4 };
-  detected.sort((a,b) => sevOrder[a.severity] - sevOrder[b.severity]);
+  detected.sort((a,b) => (sevOrder[a.severity]??5) - (sevOrder[b.severity]??5));
 
-  if (!detected.length) {
-    lines.push('  No issues detected.');
+  // ── Log time range ────────────────────────────────────────────────────────
+  const ltr = state.logTimeRange;
+  const fmtTs = ts => ts ? ts.slice(0,10).replace(/\//g,'-') + ' ' + ts.slice(11,19) : '';
+  const logRange = ltr ? `${fmtTs(ltr.first)} → ${fmtTs(ltr.last)} UTC` : '';
+
+  // ── Case summary paragraph ────────────────────────────────────────────────
+  const hostname = s['Hostname'] || 'unknown host';
+  const os = [s['OS Name'], s['OS Version']].filter(Boolean).join(' ');
+  const user = s['User Email'] || state.identity?.email || '';
+  const clientVer = s['NS Client Version'] || '';
+  const nHigh = detected.filter(d => d.severity === 'high').length;
+  const nWarn = detected.filter(d => d.severity === 'warning' || d.severity === 'medium').length;
+  const topFinding = detected[0];
+  let summaryPara = `Diagnostic analysis of <strong>${H(hostname)}</strong>`;
+  if (os) summaryPara += ` (${H(os)})`;
+  if (user) summaryPara += `, user <strong>${H(user)}</strong>`;
+  if (clientVer) summaryPara += `, Netskope Client <strong>${H(clientVer)}</strong>`;
+  summaryPara += '.';
+  if (logRange) summaryPara += ` Logs span ${H(logRange)}.`;
+  if (detected.length === 0) {
+    summaryPara += ' No diagnostic issues detected.';
   } else {
-    const high     = detected.filter(d => d.severity === 'high').length;
-    const medium   = detected.filter(d => d.severity === 'medium').length;
-    const info     = detected.filter(d => d.severity === 'info').length;
-    const reviewed = state.dismissedIssues.size;
-    lines.push(`  ${detected.length} findings — ${high} HIGH · ${medium} MEDIUM · ${info} INFO${reviewed ? ` · ${reviewed} marked reviewed` : ''}`);
-    lines.push('');
+    summaryPara += ` Found <strong>${detected.length} finding${detected.length > 1 ? 's' : ''}</strong>`;
+    if (nHigh) summaryPara += ` including <strong style="color:#c0392b">${nHigh} HIGH</strong>`;
+    if (nWarn) summaryPara += `${nHigh ? ' and' : ' including'} ${nWarn} warning${nWarn > 1 ? 's' : ''}`;
+    summaryPara += '.';
+    if (topFinding) summaryPara += ` Top finding: ${H(topFinding.title)}.`;
+  }
 
+  // ── Severity helpers ──────────────────────────────────────────────────────
+  const SEV_COLOR  = { high:'#c0392b', medium:'#d68910', warning:'#d68910', low:'#1a7a4a', info:'#2471a3' };
+  const SEV_BG     = { high:'#fdf2f2', medium:'#fdf6e3', warning:'#fdf6e3', low:'#f0f9f4', info:'#eaf4fb' };
+  const SEV_BG_DK  = { high:'#2d1010', medium:'#2d2200', warning:'#2d2200', low:'#0d2414', info:'#0d1f2d' };
+  const SEV_BORDER = { high:'#e74c3c', medium:'#f39c12', warning:'#f39c12', low:'#27ae60', info:'#3498db' };
+
+  // ── Build findings HTML ───────────────────────────────────────────────────
+  let findingsHtml = '';
+  if (!detected.length) {
+    findingsHtml = '<p style="color:#555;font-style:italic">No diagnostic issues detected.</p>';
+  } else {
     for (const d of detected) {
-      const isReviewed = state.dismissedIssues.has(d.id);
-      lines.push(`  [${d.severity.toUpperCase().padEnd(6)}] ${d.icon || '•'} ${d.title}${isReviewed ? '  ✓ REVIEWED' : ''}`);
-      if (d.detail)     indent(`Data:        ${d.detail}`);
-      if (d.desc)       indent(`Description: ${d.desc}`);
-      if (d.recommend)  indent(`Recommend:   ${d.recommend}`);
-      if (d.count > 1)  indent(`Occurrences: ${d.count.toLocaleString()}`);
-      if (d.examples?.length) {
-        indent('Examples:');
-        (d.examples || []).forEach(e => indent(e.slice(0, 120), 8));
-      }
-      lines.push('');
+      const reviewed = state.dismissedIssues.has(d.id);
+      const sev = d.severity || 'info';
+      const bc = SEV_BORDER[sev] || '#888';
+      const bgL = SEV_BG[sev] || '#f9f9f9';
+      const bgD = SEV_BG_DK[sev] || '#1a1a1a';
+      const sc = SEV_COLOR[sev] || '#555';
+      const actionLine = d.actionEasy || d.desc || '';
+      const recommendLine = d.recommend || '';
+      findingsHtml += `<div class="finding" style="border-left:4px solid ${bc};background:${bgL};margin:0 0 12px;padding:12px 14px;border-radius:0 6px 6px 0" data-bg-dark="${bgD}">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+          <span style="font-size:11px;font-weight:700;color:${sc};text-transform:uppercase;letter-spacing:.05em;background:${bc}22;padding:2px 7px;border-radius:3px">${H(sev)}</span>
+          <span style="font-weight:600;font-size:13px">${d.icon ? H(d.icon)+' ' : ''}${H(d.title)}</span>
+          ${reviewed ? '<span style="font-size:11px;color:#27ae60;margin-left:auto">✓ Reviewed</span>' : ''}
+        </div>
+        ${d.detail ? `<p style="margin:0 0 6px;font-size:12px;font-family:monospace;color:#555;word-break:break-all">${H(d.detail)}</p>` : ''}
+        ${actionLine ? `<p style="margin:0 0 6px;font-size:13px">${H(actionLine)}</p>` : ''}
+        ${recommendLine ? `<p style="margin:0;font-size:12px;color:#444"><strong>Recommend:</strong> ${H(recommendLine)}</p>` : ''}
+        ${d.count > 1 ? `<p style="margin:4px 0 0;font-size:11px;color:#777">${d.count.toLocaleString()} occurrences</p>` : ''}
+        ${(d.examples||[]).length ? `<details style="margin-top:6px"><summary style="font-size:11px;cursor:pointer;color:#555">Log examples</summary><div style="margin-top:4px">${(d.examples||[]).map(e=>`<div style="font-family:monospace;font-size:10px;word-break:break-all;color:#666;margin:2px 0">${H(e.slice(0,160))}</div>`).join('')}</div></details>` : ''}
+      </div>`;
     }
   }
 
-  // ── Traffic Summary ───────────────────────────────────────────────────────
-  if (state.traffic) {
-    section('TRAFFIC ANALYSIS');
-    const { processes = {}, hosts = {}, events = [] } = state.traffic;
-    const steered  = events.filter(e => e.type === 'tunnel').length;
-    const bypassed = events.filter(e => e.type === 'bypass').length;
-    lines.push(`  Total events: ${events.length.toLocaleString()}  (${steered.toLocaleString()} steered · ${bypassed.toLocaleString()} bypassed)`);
-    lines.push('');
+  // ── KV table helper ───────────────────────────────────────────────────────
+  const kvTable = rows => {
+    if (!rows.length) return '';
+    return '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
+      rows.map(([k,v]) => `<tr style="border-bottom:1px solid #e8e8e8">
+        <td style="padding:4px 8px 4px 0;color:#666;white-space:nowrap;width:40%">${H(k)}</td>
+        <td style="padding:4px 0 4px 8px;font-family:${/^[0-9a-f:.]+$/i.test(String(v)) ? 'monospace' : 'inherit'}">${H(String(v))}</td>
+      </tr>`).join('') + '</table>';
+  };
 
-    const topProcs = Object.entries(processes)
-      .sort((a,b) => (b[1].steered + b[1].bypassed) - (a[1].steered + a[1].bypassed))
-      .slice(0, 15);
-    if (topProcs.length) {
-      lines.push('  Top Processes (steered / bypassed):');
-      topProcs.forEach(([name, p]) =>
-        indent(`${name.padEnd(38)}  ${String(p.steered).padStart(6)} / ${p.bypassed}`));
-      lines.push('');
-    }
+  // ── Section helper ────────────────────────────────────────────────────────
+  const sec = (title, contentHtml) => contentHtml
+    ? `<section style="margin-bottom:24px">
+        <h2 style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#888;border-bottom:1px solid #e0e0e0;padding-bottom:6px;margin:0 0 12px">${H(title)}</h2>
+        ${contentHtml}
+      </section>`
+    : '';
 
-    const topHosts = Object.entries(hosts)
-      .sort((a,b) => (b[1].steered + b[1].bypassed) - (a[1].steered + a[1].bypassed))
-      .slice(0, 15);
-    if (topHosts.length) {
-      lines.push('  Top Hosts (steered / bypassed):');
-      topHosts.forEach(([host, h]) =>
-        indent(`${host.padEnd(38)}  ${String(h.steered).padStart(6)} / ${h.bypassed}`));
-    }
+  // ── Device section ────────────────────────────────────────────────────────
+  const devRows = [
+    ['Hostname', s['Hostname']], ['OS', [s['OS Name'],s['OS Version']].filter(Boolean).join(' ')],
+    ['Model', s['System Model'] || s['Device Model']], ['Processor', s['Processor']],
+    ['Memory', s['Total Physical Memory']], ['Serial Number', s['Serial Number']],
+    ['Boot Time', s['System Boot Time']], ['Time Zone', s['Time Zone']], ['Domain', s['Domain']],
+  ].filter(([,v]) => v);
+
+  // ── Enrollment section ────────────────────────────────────────────────────
+  const enrRows = [
+    ['User', s['User Email'] || state.identity?.email],
+    ['Tenant Host', s['Tenant Host']], ['Tenant ID', s['Tenant ID']],
+    ['Client Version', s['NS Client Version']],
+    ['Client Config', s['Client Config']], ['Traffic Mode', s['Traffic Mode']],
+    ['Steering Config', s['Steering Config']],
+    ['Gateway', s['Gateway']], ['Gateway POP', s['Gateway POP']],
+    ['Tunnel Status', s['Tunnel Status Code'] ? `${s['Tunnel Status']} (${s['Tunnel Status Code']})` : s['Tunnel Status']],
+    ['Fail Close', s['Fail Close']], ['Client Status', s['Client Status Code']],
+    ['Last Connected IP', s['Last Connected IP']],
+  ].filter(([,v]) => v);
+
+  // ── Network section ───────────────────────────────────────────────────────
+  let netHtml = '';
+  if (state.networkState?.nics?.length) {
+    netHtml = '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
+      '<thead><tr style="border-bottom:2px solid #e0e0e0">' +
+      '<th style="text-align:left;padding:4px 8px 4px 0;color:#666">Adapter</th>' +
+      '<th style="text-align:left;padding:4px 8px;color:#666">IP</th>' +
+      '<th style="text-align:left;padding:4px 8px;color:#666">MAC</th>' +
+      '<th style="text-align:left;padding:4px 8px;color:#666">GW</th>' +
+      '<th style="text-align:left;padding:4px 8px;color:#666">Status</th>' +
+      '</tr></thead><tbody>' +
+      state.networkState.nics.map(n => `<tr style="border-bottom:1px solid #f0f0f0">
+        <td style="padding:3px 8px 3px 0;font-size:11px">${H(n.name)}${n.desc?`<br><span style="color:#999;font-size:10px">${H(n.desc)}</span>`:''}</td>
+        <td style="padding:3px 8px;font-family:monospace">${H(n.ip||'—')}</td>
+        <td style="padding:3px 8px;font-family:monospace;font-size:10px">${H(n.mac||'—')}</td>
+        <td style="padding:3px 8px;font-family:monospace">${H(n.gw||'—')}</td>
+        <td style="padding:3px 8px"><span style="color:${n.active?'#27ae60':'#bbb'}">${n.active?'●':'○'}</span> ${n.active?'Active':'Down'}</td>
+      </tr>`).join('') + '</tbody></table>';
   }
 
-  // ── GSLB Summary ──────────────────────────────────────────────────────────
+  // ── GSLB section ─────────────────────────────────────────────────────────
+  let gslbHtml = '';
   if (state.gslb?.pops && Object.keys(state.gslb.pops).length) {
-    section('GSLB PERFORMANCE SUMMARY');
-    const pops = state.gslb.pops;
-    lines.push(`  Rounds: ${state.gslb.rounds?.length || 0}   PoPs measured: ${Object.keys(pops).length}`);
-    lines.push('');
-    lines.push(`  ${'PoP'.padEnd(28)} ${'Wins'.padStart(5)}  ${'Min'.padStart(6)}  ${'Avg'.padStart(6)}  ${'Max'.padStart(6)}  Timeouts`);
-    lines.push(`  ${hr('-', 68)}`);
-    const sorted = Object.entries(pops).sort((a,b) => b[1].wins - a[1].wins);
     const TIMEOUT = 500;
-    for (const [name, pop] of sorted) {
-      const real = pop.measurements.map(m => m.rtt).filter(v => v < TIMEOUT);
-      const timeouts = pop.measurements.length - real.length;
-      const avg = real.length ? Math.round(real.reduce((s,v) => s+v, 0) / real.length) : '—';
-      const min = real.length ? Math.min(...real) : '—';
-      const max = real.length ? Math.max(...real) : '—';
-      lines.push(`  ${name.padEnd(28)} ${String(pop.wins).padStart(5)}  ${String(min).padStart(5)}ms  ${String(avg).padStart(5)}ms  ${String(max).padStart(5)}ms  ${timeouts}`);
-    }
+    const sorted = Object.entries(state.gslb.pops).sort((a,b) => b[1].wins - a[1].wins);
+    gslbHtml = `<p style="font-size:12px;margin:0 0 8px">Rounds: ${state.gslb.rounds?.length||0} · PoPs measured: ${sorted.length}</p>` +
+      '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
+      '<thead><tr style="border-bottom:2px solid #e0e0e0">' +
+      '<th style="text-align:left;padding:4px 8px 4px 0;color:#666">PoP</th><th style="text-align:right;padding:4px 8px;color:#666">Wins</th>' +
+      '<th style="text-align:right;padding:4px 8px;color:#666">Min</th><th style="text-align:right;padding:4px 8px;color:#666">Avg</th>' +
+      '<th style="text-align:right;padding:4px 8px;color:#666">Max</th><th style="text-align:right;padding:4px 8px;color:#666">T/O</th>' +
+      '</tr></thead><tbody>' +
+      sorted.map(([name, pop]) => {
+        const real = pop.measurements.map(m => m.rtt).filter(v => v < TIMEOUT);
+        const tos  = pop.measurements.length - real.length;
+        const avg  = real.length ? Math.round(real.reduce((a,v) => a+v, 0) / real.length) : '—';
+        const min  = real.length ? Math.min(...real) : '—';
+        const max  = real.length ? Math.max(...real) : '—';
+        const isTop = pop.wins > 0;
+        return `<tr style="border-bottom:1px solid #f0f0f0${isTop?';font-weight:600':''}">
+          <td style="padding:3px 8px 3px 0">${H(name)}</td>
+          <td style="padding:3px 8px;text-align:right">${pop.wins}</td>
+          <td style="padding:3px 8px;text-align:right;font-variant-numeric:tabular-nums">${min === '—'?'—':min+'ms'}</td>
+          <td style="padding:3px 8px;text-align:right;font-variant-numeric:tabular-nums">${avg === '—'?'—':avg+'ms'}</td>
+          <td style="padding:3px 8px;text-align:right;font-variant-numeric:tabular-nums">${max === '—'?'—':max+'ms'}</td>
+          <td style="padding:3px 8px;text-align:right;color:${tos>0?'#c0392b':'#bbb'}">${tos||'—'}</td>
+        </tr>`;
+      }).join('') + '</tbody></table>';
   }
 
-  // ── NPA Summary ───────────────────────────────────────────────────────────
+  // ── NPA section ───────────────────────────────────────────────────────────
+  let npaHtml = '';
   if (state.npa?.privateApps?.length || state.npa?.sessions?.length) {
-    section('NPA PRIVATE ACCESS');
-    if (state.npa.user) lines.push(`  User: ${state.npa.user}`);
-    lines.push('');
-
     const apps = state.npa.privateApps || [];
-    if (apps.length) {
-      lines.push(`  Private App Rules (${apps.length}):`);
-      lines.push(`  ${'App'.padEnd(32)} ${'Destination'.padEnd(28)} ${'Port'.padStart(6)}  Action`);
-      lines.push(`  ${hr('-', 72)}`);
-      apps.forEach(a =>
-        indent(`${(a.appName||'—').padEnd(30)}  ${(a.destHost||'—').padEnd(26)}  ${String(a.destPort||'—').padStart(5)}  ${a.action||'—'}`)
-      );
-      lines.push('');
-    }
-
     const sessions = state.npa.sessions || [];
+    if (state.npa.user) npaHtml += `<p style="font-size:12px;margin:0 0 8px">User: <strong>${H(state.npa.user)}</strong></p>`;
+    if (apps.length) {
+      npaHtml += '<p style="font-size:12px;font-weight:600;margin:0 0 4px">Private App Rules</p>' +
+        '<table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:12px">' +
+        '<thead><tr style="border-bottom:2px solid #e0e0e0"><th style="text-align:left;padding:3px 8px 3px 0;color:#666">App</th><th style="text-align:left;padding:3px 8px;color:#666">Destination</th><th style="text-align:left;padding:3px 8px;color:#666">Port</th><th style="text-align:left;padding:3px 8px;color:#666">Action</th></tr></thead><tbody>' +
+        apps.map(a => `<tr style="border-bottom:1px solid #f0f0f0"><td style="padding:2px 8px 2px 0">${H(a.appName||'—')}</td><td style="padding:2px 8px;font-family:monospace;font-size:11px">${H(a.destHost||'—')}</td><td style="padding:2px 8px">${H(String(a.destPort||'—'))}</td><td style="padding:2px 8px">${H(a.action||'—')}</td></tr>`).join('') +
+        '</tbody></table>';
+    }
     if (sessions.length) {
-      const ok       = sessions.filter(s => s.established).length;
-      const disc     = sessions.filter(s => s.disconnectTime).length;
-      const inFlight = sessions.filter(s => !s.disconnectTime).length;
-      lines.push(`  Tunnel Sessions: ${sessions.length}  (${ok} established · ${disc} disconnected · ${inFlight} in-flight)`);
+      const ok = sessions.filter(s => s.established).length;
+      const disc = sessions.filter(s => s.disconnectTime).length;
+      npaHtml += `<p style="font-size:12px;margin:0 0 4px">Sessions: ${sessions.length} · ${ok} established · ${disc} disconnected</p>`;
       const reasons = {};
       sessions.filter(s => s.reason).forEach(s => reasons[s.reason] = (reasons[s.reason]||0)+1);
       if (Object.keys(reasons).length) {
-        lines.push('  Disconnect Reasons:');
-        Object.entries(reasons).sort((a,b) => b[1]-a[1]).forEach(([r,n]) => indent(`${String(n).padStart(4)}×  ${r}`));
+        npaHtml += '<p style="font-size:12px;font-weight:600;margin:4px 0 2px">Disconnect reasons</p>' +
+          Object.entries(reasons).sort((a,b) => b[1]-a[1])
+            .map(([r,n]) => `<div style="font-size:12px;padding:1px 0">${n}× ${H(r)}</div>`).join('');
       }
     }
   }
 
-  // ── Cert-Pinned Bypass Inventory ──────────────────────────────────────────
-  if (state.bypass) {
-    const offApps = state.bypass?.['Off Prem']?.certPinnedAppList || [];
-    const onApps  = state.bypass?.['On Prem']?.certPinnedAppList  || [];
-    if (offApps.length || onApps.length) {
-      section('CERT-PINNED BYPASS APPS');
-      const STOCK = new Set([
-        'dropbox','github','zoom','crowdstrike','icloud','microsoft outlook',
-        'microsoft intune','apple app store','chatgpt','signal','adobe acrobat',
-        'citrix workspace','google drive file stream','netskope sd-wan',
-        'slack','webex','teams','box','servicenow','salesforce',
-      ]);
-      [[offApps, 'Off-Prem'], [onApps, 'On-Prem']].forEach(([apps, label]) => {
-        if (!apps.length) return;
-        lines.push(`  ${label} (${apps.length}):`);
-        apps.forEach(a => {
-          const stock = STOCK.has((a.appName||'').toLowerCase()) ? ' [stock]' : ' [custom]';
-          indent(`${(a.appName||'?').padEnd(34)}  ${(a.mode||'direct').padEnd(12)}${stock}`);
-        });
-        lines.push('');
-      });
+  // ── Traffic section ───────────────────────────────────────────────────────
+  let trafficHtml = '';
+  if (state.traffic) {
+    const { processes={}, hosts={}, events=[] } = state.traffic;
+    const steered  = events.filter(e => e.type==='tunnel').length;
+    const bypassed = events.filter(e => e.type==='bypass').length;
+    trafficHtml = `<p style="font-size:12px;margin:0 0 10px">Total: ${events.length.toLocaleString()} · ${steered.toLocaleString()} steered · ${bypassed.toLocaleString()} bypassed</p>`;
+    const topProcs = Object.entries(processes).sort((a,b) => (b[1].steered+b[1].bypassed)-(a[1].steered+a[1].bypassed)).slice(0,12);
+    const topHosts = Object.entries(hosts).sort((a,b) => (b[1].steered+b[1].bypassed)-(a[1].steered+a[1].bypassed)).slice(0,12);
+    const twoColTable = (label, rows, cols) => rows.length ? `<p style="font-size:12px;font-weight:600;margin:0 0 4px">${label}</p><table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:12px"><thead><tr style="border-bottom:1px solid #e0e0e0">${cols.map(c=>`<th style="text-align:left;padding:2px 8px 2px 0;color:#666">${c}</th>`).join('')}</tr></thead><tbody>${rows.map(([name,p])=>`<tr style="border-bottom:1px solid #f8f8f8"><td style="padding:2px 8px 2px 0;font-family:monospace;font-size:10px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${H(name)}</td><td style="padding:2px 8px;font-variant-numeric:tabular-nums">${p.steered.toLocaleString()}</td><td style="padding:2px 8px;font-variant-numeric:tabular-nums">${p.bypassed.toLocaleString()}</td></tr>`).join('')}</tbody></table>` : '';
+    trafficHtml += twoColTable('Top Processes', topProcs, ['Process','Steered','Bypassed']);
+    trafficHtml += twoColTable('Top Hosts', topHosts, ['Host','Steered','Bypassed']);
+  }
+
+  // ── EPDLP section ─────────────────────────────────────────────────────────
+  let epdlpHtml = '';
+  if (state.epdlp) {
+    const ep = state.epdlp;
+    const epRows = [
+      ['Device Status', ep.deviceStatus],
+      ['Policy Fingerprint', ep.policyFingerprint ? ep.policyFingerprint.slice(0,16)+'…' : null],
+      ['Policy Last Load', ep.policyLastLoad],
+      ['Process Started', ep.processLastStart],
+      ['Log Level', ep.logLevel],
+      ['Update Frequency', ep.policyUpdateFreq],
+    ].filter(([,v]) => v);
+    epdlpHtml = kvTable(epRows);
+  }
+
+  // ── SD-WAN section ────────────────────────────────────────────────────────
+  let sdwanHtml = '';
+  if (state.bwan || state.infiotOverlay) {
+    const bw = state.bwan || {};
+    const ov = state.infiotOverlay?.identity || {};
+    const sdRows = [
+      ['Enrollment URL', bw.bwanenrollmenturl || bw.bwanEnrollmentUrl],
+      ['Site ID', ov.siteid || bw.siteid],
+      ['Overlay IP', ov.overlayIP],
+      ['Tenant ID', ov.tenantID],
+      ['Connected', state.bwanTunnel?.connected ? 'Yes' : (state.bwanTunnel ? 'No' : null)],
+    ].filter(([,v]) => v);
+    sdwanHtml = kvTable(sdRows);
+  }
+
+  // ── DEM section ───────────────────────────────────────────────────────────
+  let demHtml = '';
+  if (state.dem) {
+    const d = state.dem;
+    const demRows = [
+      ['DEM Enabled', d.demServiceEnabled ? 'Yes' : 'No'],
+      ['Probe Name', d.networkProbe?.name],
+      ['Frequency', d.networkProbe?.frequency ? d.networkProbe.frequency + 'm' : null],
+    ].filter(([,v]) => v);
+    const probeResults = d.networkProbe?.results || d.probeResults || d.results || [];
+    demHtml = kvTable(demRows);
+    if (probeResults.length) {
+      const avgRtt = Math.round(probeResults.reduce((sum,r) => sum+(r.rtt_avg??r.rttAvg??r.rtt??0),0)/probeResults.length);
+      const badCount = probeResults.filter(r => (r.packet_loss??r.packetLoss??r.loss??0) > 0).length;
+      demHtml += `<p style="font-size:12px;font-weight:600;margin:10px 0 4px">Probe Results — ${probeResults.length} target${probeResults.length>1?'s':''} · ${avgRtt}ms avg${badCount?` · ⚠ ${badCount} with loss`:''}</p>` +
+        '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
+        '<thead><tr style="border-bottom:1px solid #e0e0e0"><th style="text-align:left;padding:3px 8px 3px 0;color:#666">Target</th><th style="text-align:right;padding:3px 8px;color:#666">RTT avg</th><th style="text-align:right;padding:3px 8px;color:#666">Loss</th><th style="text-align:left;padding:3px 8px;color:#666">Status</th></tr></thead><tbody>' +
+        probeResults.map(r => {
+          const rtt  = r.rtt_avg??r.rttAvg??r.rtt;
+          const loss = r.packet_loss??r.packetLoss??r.loss??0;
+          const st   = r.status||(loss===0?'ok':'degraded');
+          const lc   = loss>30?'#c0392b':loss>10?'#d68910':'inherit';
+          const sc   = (st==='ok'||st==='reachable')?'#27ae60':loss>30?'#c0392b':'#d68910';
+          return `<tr style="border-bottom:1px solid #f0f0f0"><td style="padding:2px 8px 2px 0;font-family:monospace;font-size:11px">${H(r.target||r.name||'—')}</td><td style="padding:2px 8px;text-align:right;font-variant-numeric:tabular-nums">${rtt!=null?Math.round(rtt)+'ms':'—'}</td><td style="padding:2px 8px;text-align:right;color:${lc};font-variant-numeric:tabular-nums">${loss}%</td><td style="padding:2px 8px;color:${sc}">${H(st)}</td></tr>`;
+        }).join('') + '</tbody></table>';
     }
   }
 
-  // ── NPA Destination Exceptions ────────────────────────────────────────────
-  if (state.npaExceptions?.npa_exceptions) {
-    const exc = state.npaExceptions.npa_exceptions;
-    const bwanUrl = state.bwan?.bwanenrollmenturl || state.bwan?.bwanEnrollmentUrl;
-    const tunnelStr = JSON.stringify(state.bwan || '');
-    const tunnelM   = tunnelStr.match(/Active\s*\[Tunnels:(\d+)\]/i);
-    const tunnelCnt = tunnelM ? parseInt(tunnelM[1]) : null;
-
-    section(bwanUrl ? 'NPA → BWAN HANDOFF EXCEPTIONS' : 'NPA DESTINATION EXCEPTIONS');
-    if (bwanUrl) {
-      lines.push(`  BWAN Enrolled:  ${bwanUrl}`);
-      lines.push(`  Active Tunnels: ${tunnelCnt != null ? tunnelCnt : 'unknown'}`);
-      lines.push('');
-    }
-
-    [['off_prem', 'Off-Prem'], ['on_prem', 'On-Prem']].forEach(([key, label]) => {
-      const groups = exc[key] || [];
-      if (!groups.length) { lines.push(`  ${label}: (no exceptions)`); return; }
-      lines.push(`  ${label}:`);
-      groups.forEach(entry => {
-        (entry.destinations || []).forEach(dest => {
-          indent(`Group: ${dest.name || 'Unnamed'}`);
-          (dest.values || []).forEach(v => indent(v, 8));
-        });
-      });
-      lines.push('');
-    });
-  }
-
-  // ── Log File Summary ──────────────────────────────────────────────────────
+  // ── Log files section ─────────────────────────────────────────────────────
+  let logHtml = '';
   if (Object.keys(state.parsedLogs).length) {
-    section('LOG FILES');
-    Object.entries(state.parsedLogs)
+    const logRows = Object.entries(state.parsedLogs)
       .sort((a,b) => b[1].length - a[1].length)
-      .forEach(([fname, rows]) => {
-        const errs  = rows.filter(r => r.level === 'error').length;
-        const warns = rows.filter(r => r.level === 'warning' || r.level === 'warn').length;
-        const tag = errs ? ` [${errs}E ${warns}W]` : warns ? ` [${warns}W]` : '';
-        indent(`${fname.padEnd(32)}  ${String(rows.length).padStart(7)} lines${tag}`);
-      });
+      .map(([fname, rows]) => {
+        const errs  = rows.filter(r => isErrLevel(r.level)).length;
+        const warns = rows.filter(r => r.level==='warning'||r.level==='warn').length;
+        return `<tr style="border-bottom:1px solid #f0f0f0">
+          <td style="padding:2px 8px 2px 0;font-family:monospace;font-size:11px">${H(fname)}</td>
+          <td style="padding:2px 8px;text-align:right;font-variant-numeric:tabular-nums">${rows.length.toLocaleString()}</td>
+          <td style="padding:2px 8px;text-align:right;color:${errs?'#c0392b':'#bbb'};font-variant-numeric:tabular-nums">${errs||'—'}</td>
+          <td style="padding:2px 8px;text-align:right;color:${warns?'#d68910':'#bbb'};font-variant-numeric:tabular-nums">${warns||'—'}</td>
+        </tr>`;
+      }).join('');
+    logHtml = '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
+      '<thead><tr style="border-bottom:2px solid #e0e0e0"><th style="text-align:left;padding:3px 8px 3px 0;color:#666">File</th><th style="text-align:right;padding:3px 8px;color:#666">Lines</th><th style="text-align:right;padding:3px 8px;color:#666">Errors</th><th style="text-align:right;padding:3px 8px;color:#666">Warnings</th></tr></thead><tbody>' +
+      logRows + '</tbody></table>';
   }
 
-  // ── Footer ────────────────────────────────────────────────────────────────
-  lines.push('', hr('═'));
-  lines.push('  Netskope Log Analyzer — https://github.com/');
-  lines.push(hr('═'));
+  // ── Severity badge counts ─────────────────────────────────────────────────
+  const nHigh2 = detected.filter(d => d.severity==='high').length;
+  const nMed   = detected.filter(d => d.severity==='medium').length;
+  const nWar   = detected.filter(d => d.severity==='warning').length;
+  const nInf   = detected.filter(d => d.severity==='info').length;
+  const badgeHtml = [
+    nHigh2 && `<span style="background:#c0392b;color:#fff;padding:2px 8px;border-radius:3px;font-size:11px;font-weight:700">${nHigh2} HIGH</span>`,
+    (nMed+nWar) && `<span style="background:#d68910;color:#fff;padding:2px 8px;border-radius:3px;font-size:11px;font-weight:700">${nMed+nWar} WARNING</span>`,
+    nInf && `<span style="background:#2471a3;color:#fff;padding:2px 8px;border-radius:3px;font-size:11px;font-weight:700">${nInf} INFO</span>`,
+  ].filter(Boolean).join(' ');
 
-  const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
+  // ── Compose full HTML document ────────────────────────────────────────────
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Netskope Diagnostic Report — ${H(hostname)}</title>
+<style>
+  :root { --bg:#fff; --text:#1a1a1a; --muted:#666; --border:#e0e0e0; --bg2:#f7f7f7; }
+  @media (prefers-color-scheme:dark) {
+    :root { --bg:#161b22; --text:#e6edf3; --muted:#8b949e; --border:#30363d; --bg2:#21262d; }
+    .finding { background: attr(data-bg-dark) !important; }
+    td, th { color: var(--text) !important; border-color: var(--border) !important; }
+    table tr { border-color: var(--border) !important; }
+    p { color: var(--text) !important; }
+    details summary { color: var(--muted) !important; }
+  }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; background:var(--bg); color:var(--text); margin:0; padding:24px; line-height:1.5; }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  h2 { font-size:13px; }
+  .meta { font-size:12px; color:var(--muted); margin:0 0 20px; }
+  .summary-box { background:var(--bg2); border:1px solid var(--border); border-radius:8px; padding:16px; margin:0 0 24px; font-size:13px; line-height:1.6; }
+  .badge-row { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 0; }
+  section { margin-bottom:24px; }
+  h2 { font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); border-bottom:1px solid var(--border); padding-bottom:6px; margin:0 0 12px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th { text-align:left; padding:4px 8px 4px 0; color:var(--muted); border-bottom:2px solid var(--border); font-weight:600; }
+  td { padding:3px 8px 3px 0; border-bottom:1px solid var(--border); color:var(--text); }
+  td:not(:first-child), th:not(:first-child) { padding-left:8px; }
+  .finding p { color:var(--text) !important; }
+  footer { margin-top:32px; border-top:1px solid var(--border); padding-top:12px; font-size:11px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Netskope Client Diagnostic Report</h1>
+  <p class="meta">Generated ${new Date().toISOString().replace('T',' ').slice(0,19)} UTC${state.zipFilename ? ' · Source: '+H(state.zipFilename) : ''} · NLA v${H(TOOL_VERSION)}</p>
+
+  <div class="summary-box">
+    <p style="margin:0 0 8px">${summaryPara}</p>
+    ${badgeHtml ? `<div class="badge-row">${badgeHtml}</div>` : ''}
+  </div>
+
+  ${sec('Findings & Recommendations', findingsHtml)}
+  ${sec('Device Information', kvTable(devRows))}
+  ${sec('Netskope Enrollment', kvTable(enrRows))}
+  ${netHtml ? sec('Network Interfaces', netHtml) : ''}
+  ${gslbHtml ? sec('GSLB Performance', gslbHtml) : ''}
+  ${npaHtml ? sec('NPA Private Access', npaHtml) : ''}
+  ${trafficHtml ? sec('Traffic Analysis', trafficHtml) : ''}
+  ${epdlpHtml ? sec('EPDLP Status', epdlpHtml) : ''}
+  ${sdwanHtml ? sec('SD-WAN', sdwanHtml) : ''}
+  ${demHtml ? sec('DEM', demHtml) : ''}
+  ${sec('Log Files', logHtml)}
+
+  <footer>Netskope Log Analyzer v${H(TOOL_VERSION)} — diagnostic report generated offline, no data was transmitted.</footer>
+</div>
+</body>
+</html>`;
+
+  const blob = new Blob([html], { type: 'text/html' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  const hostname = (s['Hostname'] || 'unknown').replace(/[^a-zA-Z0-9_.-]/g, '_');
-  const ts = new Date().toISOString().slice(0,19).replace(/:/g,'-').replace('T','_');
-  a.download = `netskope-analysis-${hostname}-${ts}.txt`;
+  const safeHost = (s['Hostname'] || 'unknown').replace(/[^a-zA-Z0-9_.-]/g, '_');
+  const ts = new Date().toISOString().slice(0,10);
+  a.download = `netskope-diag-${safeHost}-${ts}.html`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(a.href); }, 1000);
@@ -10797,7 +11904,7 @@ function renderAiDiscovery() {
   const container = document.getElementById('aidiscovery-content');
   if (!container) return;
 
-  if (!state.aiDiscovery) {
+  if (!state.aiDiscovery && !state.aiNetTelemetry) {
     container.innerHTML = `<div style="padding:60px 20px;text-align:center;color:var(--muted)">
       <div style="font-size:52px;margin-bottom:14px;opacity:.5">🤖</div>
       <div style="font-size:15px;font-weight:600;margin-bottom:8px;color:var(--text)">No AI Discovery data</div>
@@ -10806,7 +11913,7 @@ function renderAiDiscovery() {
     return;
   }
 
-  const aid = state.aiDiscovery;
+  const aid = state.aiDiscovery || {};
   const agents      = aid.ai_agents          || [];
   const browserExts = aid.browser_extensions || [];
   const editorExts  = aid.editor_extensions  || [];
@@ -10900,7 +12007,7 @@ function renderAiDiscovery() {
     html += sectionHdr('🤖', 'AI Agents', agents.length);
     for (const agent of agents) {
       const sysId    = String(agent.system_id || '');
-      const meta     = SID_META[sysId] || { color: '#8b949e', label: `ID ${sysId}`, icon: '?', desc: '' };
+      const meta     = SID_META[sysId] || { color: '#8b949e', label: 'AI Agent', icon: '🤖', desc: '' };
       const scanTime = ts2str(agent.timestamp);
       const mcpServers = agent.mcp_servers || [];
       const pi         = agent.process_info;
@@ -10912,6 +12019,7 @@ function renderAiDiscovery() {
         <span style="font-size:16px">${meta.icon}</span>
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            ${agent.display_name ? `<span style="font-size:13px;font-weight:700;color:var(--text)">${esc(agent.display_name)}</span>` : ''}
             <span style="font-size:12px;font-weight:700;color:${meta.color}">${esc(meta.label)}</span>
             <span style="font-size:11px;color:var(--muted)">${esc(meta.desc)}</span>
             <span style="font-family:monospace;font-size:10px;color:var(--muted);background:var(--bg);border:1px solid var(--border);border-radius:3px;padding:0 5px">${esc(sysId)}</span>
@@ -11053,6 +12161,59 @@ function renderAiDiscovery() {
       }
 
       html += `</div>`;
+    }
+  }
+
+  // ── AI Network Telemetry (R143+, ai_net_telemetry_gef_debug.json) ─────────
+  const nt = state.aiNetTelemetry;
+  if (nt && (nt.ai_agents || []).length) {
+    const fmtBytes = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : (n || 0) + ' B';
+    // Aggregate connections per agent and destination (host:port)
+    const byAgent = new Map();
+    let totalConns = 0;
+    for (const ag of nt.ai_agents) {
+      const sid  = String(ag.system_id || '');
+      const name = ag.display_name || ((sid && sid !== '00000000') ? `AI agent (ID ${sid})` : 'Unattributed');
+      const key  = name + '|' + sid;
+      if (!byAgent.has(key)) byAgent.set(key, { name, sid, pi: ag.process_info, dests: new Map() });
+      const rec = byAgent.get(key);
+      for (const c of (ag.connections || [])) {
+        totalConns++;
+        const host = c.dest_hostname || c.dst_ip || '?';
+        const dk   = host + ':' + (c.dst_port || '');
+        const d    = rec.dests.get(dk) || { host, ip: c.dst_ip, port: c.dst_port, n: 0, bin: 0, bout: 0, last: 0 };
+        d.n++; d.bin += c.bytes_in || 0; d.bout += c.bytes_out || 0; d.last = Math.max(d.last, c.timestamp || 0);
+        rec.dests.set(dk, d);
+      }
+    }
+    html += sectionHdr('📡', 'AI Network Telemetry', totalConns);
+    html += `<div style="font-size:11px;color:var(--muted);margin:-4px 0 10px;line-height:1.6">Connections the client attributed to detected AI agents (<code style="font-family:monospace">ai_net_telemetry_gef_debug.json</code>, R143+). “Unattributed” means the connection was not matched to a known agent.</div>`;
+    for (const rec of byAgent.values()) {
+      const dests = [...rec.dests.values()].sort((a, b) => (b.bin + b.bout) - (a.bin + a.bout));
+      const cols  = '1fr 60px 60px 90px 90px 150px';
+      html += `<div style="background:var(--bg2);border:1px solid var(--border);border-left:3px solid #58a6ff;border-radius:0 6px 6px 0;margin-bottom:10px;overflow:hidden">
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg3);border-bottom:1px solid var(--border);flex-wrap:wrap">
+          <span style="font-size:13px;font-weight:700;color:var(--text)">${esc(rec.name)}</span>
+          ${rec.sid ? `<span style="font-family:monospace;font-size:10px;color:var(--muted);background:var(--bg);border:1px solid var(--border);border-radius:3px;padding:0 5px">${esc(rec.sid)}</span>` : ''}
+          ${rec.pi && rec.pi.pname ? `<span style="font-size:11px;color:var(--muted)">Process: <span style="color:var(--text);font-family:monospace">${esc(rec.pi.pname)}</span></span>` : ''}
+          <span style="font-size:11px;color:var(--muted);margin-left:auto">${dests.length} destination${dests.length !== 1 ? 's' : ''}</span>
+        </div>
+        <div style="overflow-x:auto">
+          <div style="display:grid;grid-template-columns:${cols};min-width:560px;background:var(--bg3);border-bottom:1px solid var(--border)">
+            ${tblCell('Destination')}${tblCell('Port')}${tblCell('Conns')}${tblCell('Bytes in')}${tblCell('Bytes out')}${tblCell('Last seen')}
+          </div>`;
+      dests.forEach((d, i) => {
+        const isLast = i === dests.length - 1;
+        html += `<div style="display:grid;grid-template-columns:${cols};min-width:560px;border-bottom:${isLast ? 'none' : '1px solid var(--border)'}">
+            <span style="padding:7px 10px;font-size:12px;color:var(--text);border-right:1px solid var(--border);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(d.ip || '')}">${esc(d.host)}</span>
+            <span style="padding:7px 10px;font-size:11px;color:var(--muted);font-family:monospace;border-right:1px solid var(--border)">${esc(String(d.port || '—'))}</span>
+            <span style="padding:7px 10px;font-size:11px;color:var(--muted);border-right:1px solid var(--border);font-variant-numeric:tabular-nums">${d.n}</span>
+            <span style="padding:7px 10px;font-size:11px;color:var(--muted);border-right:1px solid var(--border);font-variant-numeric:tabular-nums">${esc(fmtBytes(d.bin))}</span>
+            <span style="padding:7px 10px;font-size:11px;color:var(--muted);border-right:1px solid var(--border);font-variant-numeric:tabular-nums">${esc(fmtBytes(d.bout))}</span>
+            <span style="padding:7px 10px;font-size:11px;color:var(--muted)">${esc(ts2str(d.last))}</span>
+          </div>`;
+      });
+      html += `</div></div>`;
     }
   }
 
