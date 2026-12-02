@@ -1,0 +1,85 @@
+# Pulls new commits from the original repository (netskopeoss) into main and,
+# when any HTML file changed, publishes index.html + releases/ to GitHub Pages.
+name: Sync upstream and publish Pages
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # every 6 hours
+  workflow_dispatch:          # manual run (also forces a deploy)
+  push:
+    branches: [main]
+    paths: ["**.html"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: sync-and-pages
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: https://github.com/netskopeoss/netskope_client_local_log_analyzer.git
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.merge.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Merge upstream/main into main
+        id: merge
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "$UPSTREAM"
+          git fetch upstream main
+
+          before=$(git rev-parse HEAD)
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Already up to date with upstream."
+          else
+            git merge --no-edit upstream/main -m "Sync with upstream $(git rev-parse --short upstream/main)"
+            git push origin HEAD:main
+          fi
+
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$before" HEAD | grep -qiE '\.html?$'; then
+            echo "HTML files changed upstream:"; git diff --name-only "$before" HEAD | grep -iE '\.html?$'
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: sync
+    if: needs.sync.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main   # includes the merge just pushed by the sync job
+
+      - name: Build site
+        run: |
+          mkdir _site
+          cp index.html _site/
+          cp -r releases _site/
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5
