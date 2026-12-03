@@ -1,14 +1,19 @@
-# Pulls new commits from the original repository (netskopeoss) into main and,
-# when any HTML file changed, publishes index.html + releases/ to GitHub Pages.
-name: Sync upstream and publish Pages
+# Publishes index.html + releases/ to GitHub Pages whenever an HTML file changes on main.
+# Upstream (netskopeoss) is NOT synced automatically. To pull it in on demand, run this
+# workflow manually ("Run workflow") with "sync_upstream" ticked; it merges upstream/main
+# into main first and fails without pushing if there is a merge conflict.
+name: Publish Pages
 
 on:
-  schedule:
-    - cron: "17 */6 * * *"   # every 6 hours
-  workflow_dispatch:          # manual run (also forces a deploy)
   push:
     branches: [main]
     paths: ["**.html"]
+  workflow_dispatch:
+    inputs:
+      sync_upstream:
+        description: "Merge netskopeoss upstream/main into main before deploying"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -16,7 +21,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: sync-and-pages
+  group: pages
   cancel-in-progress: false
 
 env:
@@ -24,9 +29,8 @@ env:
 
 jobs:
   sync:
+    if: github.event_name == 'workflow_dispatch' && inputs.sync_upstream
     runs-on: ubuntu-latest
-    outputs:
-      deploy: ${{ steps.merge.outputs.deploy }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,14 +38,11 @@ jobs:
           fetch-depth: 0
 
       - name: Merge upstream/main into main
-        id: merge
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
           git remote add upstream "$UPSTREAM"
           git fetch upstream main
-
-          before=$(git rev-parse HEAD)
           if git merge-base --is-ancestor upstream/main HEAD; then
             echo "Already up to date with upstream."
           else
@@ -49,18 +50,9 @@ jobs:
             git push origin HEAD:main
           fi
 
-          if [ "${{ github.event_name }}" != "schedule" ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$before" HEAD | grep -qiE '\.html?$'; then
-            echo "HTML files changed upstream:"; git diff --name-only "$before" HEAD | grep -iE '\.html?$'
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-          fi
-
   deploy:
     needs: sync
-    if: needs.sync.outputs.deploy == 'true'
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -68,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main   # includes the merge just pushed by the sync job
+          ref: main   # includes the merge pushed by the sync job, if it ran
 
       - name: Build site
         run: |
