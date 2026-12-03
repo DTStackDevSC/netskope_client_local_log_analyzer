@@ -1073,7 +1073,7 @@ body {
         </div>
       </div>
       <input class="search-box" id="log-search" placeholder="🔍  Search logs…" title="Enter or + pins the search as a filter so you can refine with another search" oninput="onSearch()" onkeydown="if(event.key==='Enter'){event.preventDefault();pinLogSearch();}">
-      <button type="button" id="log-pin-btn" class="filter-btn" onclick="pinLogSearch()" title="Pin the current search as a filter, then type another search to refine the results (e.g. github.com → then ▲ Steer)" style="font-size:13px;padding:3px 9px;font-weight:700">+</button>
+      <button type="button" id="log-pin-btn" class="filter-btn" onclick="pinLogSearch()" title="Pin the current search as a filter, then type another search to refine the results (e.g. github.com → then ▲ Steer)" style="font-size:11px;padding:3px 9px;font-weight:600;white-space:nowrap">+ Filter</button>
       <button type="button" id="log-regex-btn" class="filter-btn" onclick="toggleLogRegex(this)" title="Toggle regular expression search" style="font-size:12px;padding:3px 8px;font-family:monospace">.*</button>
       <button type="button" id="log-invert-btn" class="filter-btn" onclick="toggleLogInvert(this)" title="Invert: show lines NOT matching the search" style="font-size:13px;padding:3px 8px">⊘</button>
       <div id="log-flow-filters" style="display:none;align-items:center;gap:2px">
@@ -1299,7 +1299,7 @@ body {
 
 <script>
 // ─── Version ─────────────────────────────────────────────────────────────────
-const TOOL_VERSION = '1.30.0';
+const TOOL_VERSION = '1.31.0';
 
 // Parse Netskope R-release tag from version string.
 // The build number / 20 drifts from the real release number (e.g. '143.0.0.2855' gives 142),
@@ -7279,7 +7279,15 @@ function renderLogRefineBar() {
   }
   const bar = document.getElementById('log-refine-bar');
   if (!bar) return;
-  if (!_hasLogRefine()) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
+  const pending = (document.getElementById('log-search')?.value || '').trim();
+  const kbd = '<kbd style="font-family:inherit;font-size:10px;border:1px solid var(--border);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--bg3);color:var(--text)">Enter ⏎</kbd>';
+  const hint = t => `<span style="color:var(--muted)">💡 ${t}</span>`;
+  if (!_hasLogRefine()) {
+    if (!pending) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
+    bar.style.display = 'flex';
+    bar.innerHTML = hint(`Press ${kbd} or <b style="color:var(--text)">+ Filter</b> to keep <b style="color:var(--text)">"${esc(pending)}"</b> as a filter, then search another term (or use ▲ Steer / ▼ Bypass) to narrow the results down.`);
+    return;
+  }
   const chipBase = 'display:inline-flex;align-items:center;border-radius:99px;overflow:hidden;font-family:var(--font-mono,monospace);font-size:11px';
   const btnBase  = 'background:none;border:none;color:inherit;cursor:pointer;font:inherit;padding:2px 8px';
   const chips = state.logFilters.map((f, i) => {
@@ -7296,8 +7304,12 @@ function renderLogRefineBar() {
       <button type="button" style="${btnBase};padding:2px 6px 2px 2px;opacity:.7" onclick="logFlowFilter('')" title="Remove filter">✕</button>
     </span>`);
   }
+  if (pending) {
+    chips.push(`<span style="${chipBase};border:1px dashed var(--muted);color:var(--text);padding:2px 8px" title="Current search (not pinned yet) — press Enter to pin it">${esc(pending)} <span style="color:var(--muted);margin-left:6px">${kbd} to pin</span></span>`);
+  }
   bar.style.display = 'flex';
   bar.innerHTML = `<span style="color:var(--muted);margin-right:2px">Filters (all must match):</span>${chips.join('<span style="color:var(--muted)">AND</span>')}
+    ${pending ? '' : hint(`Type another term + ${kbd} to add it · click a chip to switch include / <span style="color:var(--error,#f85149)">⊘ exclude</span>`)}
     <button type="button" class="filter-btn" style="font-size:10px;padding:2px 8px;margin-left:auto" onclick="clearLogFilters()">Clear all</button>`;
 }
 
@@ -7324,6 +7336,7 @@ let _searchTimer = null;
 function onSearch() {
   const input = document.getElementById('log-search');
   const raw   = input.value;
+  renderLogRefineBar();
   input.style.outline = '';
   input.title = '';
   if (state.logRegexMode) {
