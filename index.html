@@ -1072,7 +1072,8 @@ body {
           <div id="log-findings-nav-inner"></div>
         </div>
       </div>
-      <input class="search-box" id="log-search" placeholder="🔍  Search logs…" oninput="onSearch()" onkeydown="if(event.key==='Enter'){event.preventDefault();onSearch();}">
+      <input class="search-box" id="log-search" placeholder="🔍  Search logs…" title="Enter or + pins the search as a filter so you can refine with another search" oninput="onSearch()" onkeydown="if(event.key==='Enter'){event.preventDefault();pinLogSearch();}">
+      <button type="button" id="log-pin-btn" class="filter-btn" onclick="pinLogSearch()" title="Pin the current search as a filter, then type another search to refine the results (e.g. github.com → then ▲ Steer)" style="font-size:11px;padding:3px 9px;font-weight:600;white-space:nowrap">+ Filter</button>
       <button type="button" id="log-regex-btn" class="filter-btn" onclick="toggleLogRegex(this)" title="Toggle regular expression search" style="font-size:12px;padding:3px 8px;font-family:monospace">.*</button>
       <button type="button" id="log-invert-btn" class="filter-btn" onclick="toggleLogInvert(this)" title="Invert: show lines NOT matching the search" style="font-size:13px;padding:3px 8px">⊘</button>
       <div id="log-flow-filters" style="display:none;align-items:center;gap:2px">
@@ -1116,8 +1117,11 @@ body {
           <option value="Australia/Sydney">Sydney (AEDT)</option>
         </optgroup>
       </select>
+      <select id="log-datefmt-select" class="file-select" title="Date format (saved in this browser)" onchange="onDateFmtChange(this.value)" style="font-size:11px;max-width:190px"></select>
       <span class="log-count" id="log-count-label">0 lines</span>
     </div>
+    <!-- Pinned refine filters (AND-ed together) -->
+    <div id="log-refine-bar" style="display:none;align-items:center;flex-wrap:wrap;gap:5px;padding:5px 12px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:11px"></div>
     <!-- Log density histogram -->
     <div class="log-histo-wrap" id="log-histo-wrap">
       <canvas id="log-histo-bars" style="height:52px;cursor:crosshair"
@@ -1295,7 +1299,7 @@ body {
 
 <script>
 // ─── Version ─────────────────────────────────────────────────────────────────
-const TOOL_VERSION = '1.30.0';
+const TOOL_VERSION = '1.31.0';
 
 // Parse Netskope R-release tag from version string.
 // The build number / 20 drifts from the real release number (e.g. '143.0.0.2855' gives 142),
@@ -1325,6 +1329,16 @@ function unwrapAiAsset(raw) {
 
 let _detectedFindings = []; // cached by renderFindings(), read by copyFindingToCase()
 
+// ─── Persisted display preferences (localStorage; cookies don't persist on file://) ─
+const PREF_TZ      = 'nla.logViewer.tz';
+const PREF_DATEFMT = 'nla.logViewer.dateFmt';
+function _loadPref(key, def) {
+  try { const v = localStorage.getItem(key); return v === null ? def : v; } catch { return def; }
+}
+function _savePref(key, val) {
+  try { if (val) localStorage.setItem(key, val); else localStorage.removeItem(key); } catch {}
+}
+
 // ─── State ────────────────────────────────────────────────────────────────────
 const state = {
   files: {},          // filename -> raw text
@@ -1339,7 +1353,10 @@ const state = {
   activeLevels: new Set(['critical','error','warning','warn','info']),
   _findingsCache: null,
   searchQuery: '',
-  displayTz: '',        // '' = original, else IANA timezone string
+  displayTz: _loadPref(PREF_TZ, ''),       // '' = original, else IANA timezone string (persisted)
+  dateFmt:   _loadPref(PREF_DATEFMT, ''),  // '' = original, else token pattern e.g. 'DD/MM/YYYY HH:mm:ss' (persisted)
+  logFilters: [],       // pinned refine filters: [{ term, regex, exclude, re, low }]
+  logFlow:    '',       // '' | 'steer' | 'bypass' — nsdebuglog flow refine
   logHistoFilter: { minMs: 0, maxMs: 0 }, // active time-range brush filter
   logRegexMode: false,
   logInvertMode: false,
@@ -7185,19 +7202,125 @@ function toggleLogInvert(btn) {
   onSearch();
 }
 
+// Steer / Bypass is a refine filter AND-ed with the search box and pinned filters,
+// so "github.com" + ▲ Steer shows only the tunneled github.com flows.
 function logFlowFilter(term) {
-  const inp = document.getElementById('log-search');
-  if (inp) inp.value = term;
-  state.logRegexMode = false;
+  state.logFlow = term === 'Tunneling flow' ? 'steer' : term === 'Bypassing' ? 'bypass' : '';
+  _refreshLogRefine();
+}
+
+const _LOG_FLOW = {
+  steer:  { needle: 'Tunneling flow', label: '▲ Steered (tunneled) only', color: 'var(--primary)' },
+  bypass: { needle: 'Bypassing',      label: '▼ Bypassed only',           color: 'var(--warning)' },
+};
+
+function _hasLogRefine() { return !!state.logFlow || state.logFilters.length > 0; }
+
+// True when the row passes every pinned filter and the flow filter.
+function _rowPassesRefine(r) {
+  const raw = r.raw || '';
+  if (state.logFlow && !raw.includes(_LOG_FLOW[state.logFlow].needle)) return false;
+  for (const f of state.logFilters) {
+    const hit = f.re ? f.re.test(raw) : raw.toLowerCase().includes(f.low);
+    if (hit === f.exclude) return false;
+  }
+  return true;
+}
+
+// Move the current search box content into a pinned filter chip.
+function pinLogSearch() {
+  const input = document.getElementById('log-search');
+  const term = (input?.value || '').trim();
+  if (!term) { onSearch(); return; }
+  const f = { term, regex: !!state.logRegexMode, exclude: !!state.logInvertMode, re: null, low: term.toLowerCase() };
+  if (f.regex) {
+    try { f.re = new RegExp(term, 'i'); } catch { onSearch(); return; } // invalid regex: onSearch flags it
+  }
+  if (!state.logFilters.some(x => x.term === f.term && x.regex === f.regex && x.exclude === f.exclude)) {
+    state.logFilters.push(f);
+  }
+  input.value = '';
+  if (state.logInvertMode) {
+    state.logInvertMode = false;
+    document.getElementById('log-invert-btn')?.classList.remove('invert-active');
+  }
+  state.searchQuery = '';
   state.logCompiledRe = null;
-  document.getElementById('log-regex-btn')?.classList.remove('regex-active');
-  const ids = ['flow-all-btn', 'flow-steer-btn', 'flow-bypass-btn'];
-  const terms = ['', 'Tunneling flow', 'Bypassing'];
-  ids.forEach((id, i) => {
+  input.style.outline = ''; input.title = '';
+  _refreshLogRefine();
+  input.focus();
+}
+
+function toggleLogFilter(i) {
+  const f = state.logFilters[i]; if (!f) return;
+  f.exclude = !f.exclude;
+  _refreshLogRefine();
+}
+function removeLogFilter(i) {
+  state.logFilters.splice(i, 1);
+  _refreshLogRefine();
+}
+function clearLogFilters() {
+  state.logFilters = [];
+  state.logFlow = '';
+  _refreshLogRefine();
+}
+
+function _refreshLogRefine() {
+  renderLogRefineBar();
+  if (state.globalSearchMode) runGlobalSearch(); else applyFilters();
+}
+
+function renderLogRefineBar() {
+  const ids = { '': 'flow-all-btn', steer: 'flow-steer-btn', bypass: 'flow-bypass-btn' };
+  for (const [k, id] of Object.entries(ids)) {
     const b = document.getElementById(id);
-    if (b) b.style.fontWeight = terms[i] === term ? '700' : '';
+    if (b) b.style.fontWeight = (state.logFlow || '') === k ? '700' : '';
+  }
+  const bar = document.getElementById('log-refine-bar');
+  if (!bar) return;
+  const pending = (document.getElementById('log-search')?.value || '').trim();
+  const kbd = '<kbd style="font-family:inherit;font-size:10px;border:1px solid var(--border);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--bg3);color:var(--text)">Enter ⏎</kbd>';
+  const hint = t => `<span style="color:var(--muted)">💡 ${t}</span>`;
+  if (!_hasLogRefine()) {
+    if (!pending) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
+    bar.style.display = 'flex';
+    bar.innerHTML = hint(`Press ${kbd} or <b style="color:var(--text)">+ Filter</b> to keep <b style="color:var(--text)">"${esc(pending)}"</b> as a filter, then search another term (or use ▲ Steer / ▼ Bypass) to narrow the results down.`);
+    return;
+  }
+  const chipBase = 'display:inline-flex;align-items:center;border-radius:99px;overflow:hidden;font-family:var(--font-mono,monospace);font-size:11px';
+  const btnBase  = 'background:none;border:none;color:inherit;cursor:pointer;font:inherit;padding:2px 8px';
+  const chips = state.logFilters.map((f, i) => {
+    const col = f.exclude ? 'var(--error,#f85149)' : 'var(--primary)';
+    return `<span style="${chipBase};border:1px solid ${col};color:${col}">
+      <button type="button" style="${btnBase}" onclick="toggleLogFilter(${i})" title="Click to switch between include / exclude">${f.exclude ? '⊘ NOT ' : ''}${f.regex ? '/' : ''}${esc(f.term)}${f.regex ? '/' : ''}</button>
+      <button type="button" style="${btnBase};padding:2px 6px 2px 2px;opacity:.7" onclick="removeLogFilter(${i})" title="Remove filter">✕</button>
+    </span>`;
   });
-  onSearch();
+  if (state.logFlow) {
+    const fl = _LOG_FLOW[state.logFlow];
+    chips.push(`<span style="${chipBase};border:1px solid ${fl.color};color:${fl.color}">
+      <span style="padding:2px 8px">${fl.label}</span>
+      <button type="button" style="${btnBase};padding:2px 6px 2px 2px;opacity:.7" onclick="logFlowFilter('')" title="Remove filter">✕</button>
+    </span>`);
+  }
+  if (pending) {
+    chips.push(`<span style="${chipBase};border:1px dashed var(--muted);color:var(--text);padding:2px 8px" title="Current search (not pinned yet) — press Enter to pin it">${esc(pending)} <span style="color:var(--muted);margin-left:6px">${kbd} to pin</span></span>`);
+  }
+  bar.style.display = 'flex';
+  bar.innerHTML = `<span style="color:var(--muted);margin-right:2px">Filters (all must match):</span>${chips.join('<span style="color:var(--muted)">AND</span>')}
+    ${pending ? '' : hint(`Type another term + ${kbd} to add it · click a chip to switch include / <span style="color:var(--error,#f85149)">⊘ exclude</span>`)}
+    <button type="button" class="filter-btn" style="font-size:10px;padding:2px 8px;margin-left:auto" onclick="clearLogFilters()">Clear all</button>`;
+}
+
+// Regex (global, case-insensitive) used to highlight the search + pinned include filters.
+function _logHighlightRe() {
+  const srcs = [];
+  if (state.logRegexMode && state.logCompiledRe) srcs.push(state.logCompiledRe.source);
+  else if (state.searchQuery && !state.logInvertMode) srcs.push(escRe(state.searchQuery));
+  for (const f of state.logFilters) if (!f.exclude) srcs.push(f.re ? f.re.source : escRe(f.term));
+  if (!srcs.length) return null;
+  try { return new RegExp(srcs.map(s => `(?:${s})`).join('|'), 'gi'); } catch { return null; }
 }
 
 function updateFlowFilters() {
@@ -7213,6 +7336,7 @@ let _searchTimer = null;
 function onSearch() {
   const input = document.getElementById('log-search');
   const raw   = input.value;
+  renderLogRefineBar();
   input.style.outline = '';
   input.title = '';
   if (state.logRegexMode) {
@@ -7241,9 +7365,11 @@ function applyFilters() {
   const re = state.logRegexMode ? state.logCompiledRe : null;
   const hasQuery = re ? true : !!q;
   const hf = state.logHistoFilter;
+  const refine = _hasLogRefine();
   state.filteredRows = rows.filter(r => {
     if (!state.activeLevels.has(r.level)) return false;
     if (hf.minMs) { const t = _tsToMs(r.ts); if (!t || t < hf.minMs || t > hf.maxMs) return false; }
+    if (refine && !_rowPassesRefine(r)) return false;
     let match = true;
     if (re)      match = re.test(r.raw);
     else if (q)  match = r.raw.toLowerCase().includes(q);
@@ -7276,8 +7402,73 @@ function normalizeTs(ts) {
   return s.replace(/\s[-+]\d{2}:\d{2}(\.\d+)?$/, '').trim();
 }
 
+// ─── Date format (user-selectable, persisted) ────────────────────────────────
+const DATE_FMT_DEFAULT = 'YYYY/MM/DD HH:mm:ss.SSS';
+const DATE_FMT_PRESETS = [
+  ['YYYY/MM/DD HH:mm:ss.SSS', '2026/12/31 23:59:58.123'],
+  ['YYYY-MM-DD HH:mm:ss.SSS', '2026-12-31 23:59:58.123'],
+  ['DD/MM/YYYY HH:mm:ss.SSS', '31/12/2026 23:59:58.123'],
+  ['DD/MM/YYYY HH:mm:ss',     '31/12/2026 23:59:58'],
+  ['MM/DD/YYYY hh:mm:ss.SSS A', '12/31/2026 11:59:58.123 PM'],
+  ['DD-MMM-YYYY HH:mm:ss',    '31-Dec-2026 23:59:58'],
+  ['DD/MM HH:mm:ss.SSS',      '31/12 23:59:58.123'],
+  ['HH:mm:ss.SSS',            '23:59:58.123 (time only)'],
+];
+const _MONTHS3 = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+// p = { Y, M (1-12), D, h (0-23), m, s, ms (string, 3 digits) }
+// Tokens: YYYY YY MMM MM M DD D HH H hh h mm ss SSS A a; text inside [brackets] is literal.
+function applyDateFmt(p, fmt) {
+  const pad = n => String(n).padStart(2, '0');
+  const h12 = (p.h % 12) || 12;
+  return fmt.replace(/\[([^\]]*)\]|YYYY|YY|MMM|MM|M|DD|D|HH|H|hh|h|mm|ss|SSS|A|a/g, (t, lit) => {
+    if (lit !== undefined) return lit;
+    switch (t) {
+      case 'YYYY': return String(p.Y);
+      case 'YY':   return String(p.Y).slice(-2);
+      case 'MMM':  return _MONTHS3[p.M - 1] || '';
+      case 'MM':   return pad(p.M);
+      case 'M':    return String(p.M);
+      case 'DD':   return pad(p.D);
+      case 'D':    return String(p.D);
+      case 'HH':   return pad(p.h);
+      case 'H':    return String(p.h);
+      case 'hh':   return pad(h12);
+      case 'h':    return String(h12);
+      case 'mm':   return pad(p.m);
+      case 'ss':   return pad(p.s);
+      case 'SSS':  return p.ms;
+      case 'A':    return p.h < 12 ? 'AM' : 'PM';
+      case 'a':    return p.h < 12 ? 'am' : 'pm';
+    }
+    return t;
+  });
+}
+
+// Wall-clock parts as written in the log line (no timezone conversion).
+function _tsOriginalParts(ts) {
+  const s = ts.replace(/^\[[^\]]*:/, '').trim();
+  const m = s.match(/^(\d{4})[-/](\d{2})[-/](\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:[.,](\d+))?/);
+  if (!m) return null;
+  return { Y: +m[1], M: +m[2], D: +m[3], h: +m[4], m: +m[5], s: +m[6], ms: (m[7] || '0').slice(0, 3).padEnd(3, '0') };
+}
+
+const _tzFmtCache = {};
+function _tzFormatter(tz) {
+  return _tzFmtCache[tz] || (_tzFmtCache[tz] = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  }));
+}
+
 function formatTsInTz(ts, tz) {
-  if (!ts || !tz) return ts || '';
+  if (!ts) return '';
+  const fmt = state.dateFmt || DATE_FMT_DEFAULT;
+  if (!tz) {
+    if (!state.dateFmt) return ts;            // original TZ + original format: untouched
+    const p = _tsOriginalParts(ts);
+    return p ? applyDateFmt(p, fmt) : ts;
+  }
   const resolvedTz = tz === 'local' ? Intl.DateTimeFormat().resolvedOptions().timeZone : tz;
   // Normalize to ISO: YYYY/MM/DD → YYYY-MM-DD, space before date → T
   let s = ts.replace(/^\[[^\]]*:/, '').trim();
@@ -7290,23 +7481,60 @@ function formatTsInTz(ts, tz) {
   const d = new Date(s);
   if (isNaN(d.getTime())) return ts;
   try {
-    const p = new Intl.DateTimeFormat('en-CA', {
-      timeZone: resolvedTz,
-      year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', second: '2-digit',
-      hour12: false,
-    }).formatToParts(d);
-    const g = t => p.find(x => x.type === t)?.value || '00';
-    const ms = String(d.getUTCMilliseconds()).padStart(3, '0');
-    return `${g('year')}/${g('month')}/${g('day')} ${g('hour')}:${g('minute')}:${g('second')}.${ms}`;
+    const p = _tzFormatter(resolvedTz).formatToParts(d);
+    const g = t => +(p.find(x => x.type === t)?.value || 0);
+    const h = g('hour') % 24;   // some engines emit "24" for midnight
+    return applyDateFmt({ Y: g('year'), M: g('month'), D: g('day'), h, m: g('minute'), s: g('second'),
+      ms: String(d.getUTCMilliseconds()).padStart(3, '0') }, fmt);
   } catch { return ts; }
 }
 
 function onTzChange(tz) {
   state.displayTz = tz;
+  _savePref(PREF_TZ, tz);
   if (state.globalSearchMode) runGlobalSearch();
   else applyFilters();
 }
+
+function populateDateFmtSelect() {
+  const sel = document.getElementById('log-datefmt-select');
+  if (!sel) return;
+  const cur = state.dateFmt || '';
+  const opts = [`<option value="">📅 Original format</option>`];
+  for (const [f, ex] of DATE_FMT_PRESETS) opts.push(`<option value="${esc(f)}" title="${esc(f)}">${esc(ex)}</option>`);
+  if (cur && !DATE_FMT_PRESETS.some(([f]) => f === cur)) {
+    opts.push(`<option value="${esc(cur)}">Custom: ${esc(cur)}</option>`);
+  }
+  opts.push(`<option value="__custom__">✏️ Custom format…</option>`);
+  sel.innerHTML = opts.join('');
+  sel.value = cur;
+}
+
+function onDateFmtChange(val) {
+  if (val === '__custom__') {
+    const input = prompt(
+      'Custom date format.\n\nTokens: YYYY YY  MMM MM M  DD D  HH H (24h)  hh h (12h)  mm  ss  SSS (ms)  A / a (AM/PM)\n' +
+      'Text in [brackets] is shown literally.\n\nExamples:\n  DD/MM/YYYY HH:mm:ss.SSS\n  YYYY-MM-DD[T]HH:mm:ss\n  D MMM YY, h:mm:ss A',
+      state.dateFmt || DATE_FMT_DEFAULT);
+    if (input === null || !input.trim()) { populateDateFmtSelect(); return; }
+    val = input.trim();
+  }
+  state.dateFmt = val;
+  _savePref(PREF_DATEFMT, val);
+  populateDateFmtSelect();
+  if (state.globalSearchMode) runGlobalSearch();
+  else applyFilters();
+}
+
+function initLogDisplayPrefs() {
+  populateDateFmtSelect();
+  const tzSel = document.getElementById('log-tz-select');
+  if (tzSel) {
+    tzSel.value = state.displayTz || '';
+    if (tzSel.value !== (state.displayTz || '')) { state.displayTz = ''; tzSel.value = ''; }
+  }
+}
+document.addEventListener('DOMContentLoaded', initLogDisplayPrefs);
 
 function buildGlobalLogIndex() {
   if (state.globalLogIndex) return state.globalLogIndex;
@@ -7379,6 +7607,7 @@ function _execGlobalSearch() {
     index = index.filter(r => {
       if (!state.activeLevels.has(r.level)) return false;
       if (hf.minMs) { const t = _tsToMs(r.ts); if (!t || t < hf.minMs || t > hf.maxMs) return false; }
+      if (!_rowPassesRefine(r)) return false;
       return true;
     });
     const MAX_DISPLAY = 5000;
@@ -7422,7 +7651,7 @@ function _execGlobalSearch() {
     return;
   }
 
-  const index = buildGlobalLogIndex().filter(r => state.activeLevels.has(r.level));
+  const index = buildGlobalLogIndex().filter(r => state.activeLevels.has(r.level) && _rowPassesRefine(r));
   const CTX   = 5;
   const MAX_MATCHES = 200;
 
@@ -7873,7 +8102,7 @@ function paintRows() {
   const scrollTop = viewport.scrollTop;
   const height    = viewport.clientHeight;
   const total     = state.filteredRows.length;
-  const q         = state.searchQuery;
+  const hlRe      = _logHighlightRe();
 
   const startIdx  = Math.max(0, Math.floor(scrollTop / ROW_H) - 20);
   const endIdx    = Math.min(total, startIdx + Math.ceil(height / ROW_H) + 40);
@@ -7889,20 +8118,19 @@ function paintRows() {
                      r.level === 'debug' || r.level === 'trace' ? 'level-debug' : 'level-info';
 
     let msg;
-    if (state.logRegexMode && state.logCompiledRe) {
-      const re2 = new RegExp(state.logCompiledRe.source, 'gi');
-      const raw = r.msg; const parts = []; let last = 0, m;
-      while ((m = re2.exec(raw)) !== null) {
+    if (hlRe) {
+      hlRe.lastIndex = 0;
+      const raw = r.msg || ''; const parts = []; let last = 0, m;
+      while ((m = hlRe.exec(raw)) !== null) {
+        if (m[0].length === 0) { hlRe.lastIndex++; continue; }
         parts.push(esc(raw.slice(last, m.index)));
         parts.push(`<mark class="highlight">${esc(m[0])}</mark>`);
-        last = re2.lastIndex;
-        if (m[0].length === 0) re2.lastIndex++;
+        last = hlRe.lastIndex;
       }
       parts.push(esc(raw.slice(last)));
       msg = parts.join('');
     } else {
       msg = esc(r.msg);
-      if (q) msg = msg.replace(new RegExp(escRe(esc(q)), 'gi'), m => `<mark class="highlight">${m}</mark>`);
     }
 
     html.push(`<div class="log-row ${rowClass}">
@@ -9415,6 +9643,11 @@ function clearData() {
   state.activeLevels = new Set(['critical','error','warning','warn','info']);
   state.filteredRows = [];
   state.searchQuery  = '';
+  state.displayTz    = _loadPref(PREF_TZ, '');
+  state.dateFmt      = _loadPref(PREF_DATEFMT, '');
+  state.logFilters   = [];
+  state.logFlow      = '';
+  renderLogRefineBar();
   state.logCompiledRe    = null;
   state.logSortDesc      = true;
   state.npaSortDesc      = true;
