@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Netskope Client Log Analyzer</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22#0d1117%22/%3E%3Crect x=%222%22 y=%222%22 width=%2260%22 height=%2260%22 rx=%2212%22 fill=%22none%22 stroke=%22#2f81f7%22 stroke-width=%223%22/%3E%3Crect x=%2212%22 y=%2214%22 width=%2230%22 height=%225%22 rx=%222.5%22 fill=%22#8b949e%22/%3E%3Crect x=%2212%22 y=%2224%22 width=%2220%22 height=%225%22 rx=%222.5%22 fill=%22#f85149%22/%3E%3Crect x=%2212%22 y=%2234%22 width=%2214%22 height=%225%22 rx=%222.5%22 fill=%22#8b949e%22/%3E%3Crect x=%2212%22 y=%2244%22 width=%2210%22 height=%225%22 rx=%222.5%22 fill=%22#3fb950%22/%3E%3Ccircle cx=%2240%22 cy=%2238%22 r=%2210%22 fill=%22#0d1117%22 stroke=%22#58a6ff%22 stroke-width=%225%22/%3E%3Cpath d=%22M47.5 45.5l7 7%22 stroke=%22#58a6ff%22 stroke-width=%226%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
 <script>/*!
 
 JSZip v3.10.1 - A JavaScript class for generating and reading zip files
@@ -292,6 +293,47 @@ body {
   background: rgba(227,179,65,0.2);
   color: var(--warning);
 }
+
+/* ── Log Viewer: Domains & Binaries drawer ── */
+#panel-logs { position: relative; }
+#log-lists-btn.active { background: rgba(88,166,255,0.15); color: var(--primary); border-color: var(--primary); }
+#log-lists-drawer {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 380px; max-width: 92%;
+  z-index: 400; display: none; flex-direction: column;
+  background: var(--bg2); border-left: 1px solid var(--border);
+  box-shadow: -8px 0 24px rgba(0,0,0,.3); font-size: 12px;
+}
+.lx-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.lx-title { font-weight: 700; color: var(--text); flex: 1; }
+.lx-x { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 6px; }
+.lx-x:hover { color: var(--text); }
+.lx-tabs { display: flex; gap: 4px; padding: 8px 10px 0; }
+.lx-tab { flex: 1; background: var(--bg3); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 600; }
+.lx-tab:hover { color: var(--text); }
+.lx-tab.active { background: rgba(88,166,255,0.12); color: var(--primary); border-color: var(--primary); }
+.lx-tab .lx-badge { font-size: 10px; background: var(--bg2); border-radius: 99px; padding: 0 6px; margin-left: 4px; color: inherit; }
+.lx-controls { display: flex; gap: 6px; padding: 8px 10px; flex-wrap: wrap; align-items: center; }
+.lx-controls .file-select { font-size: 11px; flex: 1; min-width: 120px; }
+.lx-controls .search-box { flex: 1 1 100%; min-width: 0; }
+.lx-selbar { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); color: var(--muted); font-size: 11px; }
+.lx-selbar label { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); }
+.lx-selbar #lx-sel-info { flex: 1; text-align: right; }
+.lx-linkbtn { background: none; border: none; color: var(--primary); cursor: pointer; font-size: 11px; padding: 0; }
+#lx-list { flex: 1; overflow-y: auto; padding: 2px 0; }
+.lx-item { display: flex; align-items: center; gap: 8px; padding: 3px 12px; cursor: pointer; border-left: 3px solid transparent; }
+.lx-item:hover { background: var(--bg3); }
+.lx-item.sel { background: rgba(88,166,255,0.08); border-left-color: var(--primary); }
+.lx-item input { margin: 0; cursor: pointer; flex-shrink: 0; }
+.lx-name { flex: 1; font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 11.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lx-n { color: var(--muted); font-size: 10px; flex-shrink: 0; }
+.lx-go { background: none; border: none; cursor: pointer; font-size: 11px; padding: 0 2px; opacity: 0; flex-shrink: 0; }
+.lx-item:hover .lx-go { opacity: .8; }
+.lx-go:hover { opacity: 1 !important; }
+.lx-empty { color: var(--muted); padding: 24px 14px; text-align: center; font-size: 11px; }
+.lx-foot { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); }
+.lx-foot .lx-copy { flex: 1; background: var(--bg3); border: 1px solid var(--border); border-radius: 6px; color: var(--text); cursor: pointer; font-size: 11px; font-weight: 600; padding: 6px 8px; }
+.lx-foot .lx-copy:hover { border-color: var(--primary); color: var(--primary); }
+.lx-hint { color: var(--muted); font-size: 10px; padding: 0 12px 8px; }
 
 /* ── Log Viewer ── */
 .log-toolbar {
@@ -1072,6 +1114,8 @@ body {
           <div id="log-findings-nav-inner"></div>
         </div>
       </div>
+      <button id="log-lists-btn" class="filter-btn" onclick="toggleLogLists()"
+        title="Domains and binaries found in the logs: review, select and copy them" style="font-size:11px;padding:3px 10px">🧾 Domains &amp; Binaries</button>
       <input class="search-box" id="log-search" placeholder="🔍  Search logs…" title="Enter or + pins the search as a filter so you can refine with another search" oninput="onSearch()" onkeydown="if(event.key==='Enter'){event.preventDefault();pinLogSearch();}">
       <button type="button" id="log-pin-btn" class="filter-btn" onclick="pinLogSearch()" title="Pin the current search as a filter, then type another search to refine the results (e.g. github.com → then ▲ Steer)" style="font-size:11px;padding:3px 9px;font-weight:600;white-space:nowrap">+ Filter</button>
       <button type="button" id="log-regex-btn" class="filter-btn" onclick="toggleLogRegex(this)" title="Toggle regular expression search" style="font-size:12px;padding:3px 8px;font-family:monospace">.*</button>
@@ -1143,6 +1187,40 @@ body {
     <!-- All-files context search results (hidden by default) -->
     <div id="log-global-pane" style="display:none;flex:1;overflow-y:auto;padding:12px 14px;background:var(--bg0)">
       <div id="log-global-results"></div>
+    </div>
+    <!-- Domains & Binaries lists (drawer) -->
+    <div id="log-lists-drawer" role="dialog" aria-label="Domains and binaries found in the logs">
+      <div class="lx-head">
+        <span class="lx-title">🧾 Domains &amp; Binaries</span>
+        <button type="button" class="lx-x" onclick="toggleLogLists(false)" title="Close">✕</button>
+      </div>
+      <div class="lx-tabs">
+        <button type="button" class="lx-tab active" id="lx-tab-domains" onclick="lxSetKind('domains')">🌐 Domains <span class="lx-badge" id="lx-count-domains">0</span></button>
+        <button type="button" class="lx-tab" id="lx-tab-bins" onclick="lxSetKind('bins')">⚙️ Binaries <span class="lx-badge" id="lx-count-bins">0</span></button>
+      </div>
+      <div class="lx-controls">
+        <select id="lx-scope" class="file-select" onchange="lxSetScope(this.value)" title="Which log lines to extract from">
+          <option value="view">Lines shown (filters applied)</option>
+          <option value="file">Current file</option>
+          <option value="all">All files in the bundle</option>
+        </select>
+        <select id="lx-sort" class="file-select" onchange="lxSetSort(this.value)" title="Sort order" style="flex:0 0 auto;min-width:0">
+          <option value="count">Most frequent</option>
+          <option value="az">A → Z</option>
+        </select>
+        <input id="lx-filter" class="search-box" placeholder="Filter domains…" oninput="lxOnFilter(this.value)">
+      </div>
+      <div class="lx-selbar">
+        <label><input type="checkbox" id="lx-all" onchange="lxSelectAll(this.checked)"> All</label>
+        <button type="button" class="lx-linkbtn" id="lx-clear-sel" onclick="lxClearSel()" style="visibility:hidden">Clear selection</button>
+        <span id="lx-sel-info"></span>
+      </div>
+      <div id="lx-list"></div>
+      <div class="lx-foot">
+        <button type="button" class="lx-copy" onclick="lxCopy('\n', this)">📋 Copy one per line</button>
+        <button type="button" class="lx-copy" onclick="lxCopy(',', this)">📋 Copy comma-separated</button>
+      </div>
+      <div class="lx-hint">Tick items to copy only those (Shift+click selects a range). With nothing ticked, every item shown is copied. 🔍 searches the logs for an item.</div>
     </div>
   </div>
 
@@ -1299,7 +1377,7 @@ body {
 
 <script>
 // ─── Version ─────────────────────────────────────────────────────────────────
-const TOOL_VERSION = '1.31.0';
+const TOOL_VERSION = '1.32.0';
 
 // Parse Netskope R-release tag from version string.
 // The build number / 20 drifts from the real release number (e.g. '143.0.0.2855' gives 142),
@@ -7124,6 +7202,323 @@ function npaExcFilter(q) {
   }
 }
 
+// ─── Log Viewer: Domains & Binaries lists ────────────────────────────────────
+// Extracts the domains and binaries (process names) that appear in the logs so
+// they can be reviewed, searched and copied (one per line or comma-separated,
+// all or only the selected ones).
+//
+// Binaries: Windows names end in .exe, but macOS process names usually have no
+// extension and may contain spaces ("Google Chrome Helper", "Microsoft Teams
+// WebView"). So besides *.exe we read the process fields Netskope writes
+// ("process: X to host: …", "pname": "X", …) and macOS bundle/unix paths
+// (…/Foo Bar.app/Contents/MacOS/Foo Bar, /usr/libexec/foo).
+
+// Real TLDs that are also common source/file extensions: a 2-label match such
+// as "tunnel.cc" or "Chrome.app" is a file, not a domain; 3+ labels are kept.
+const LX_AMBIG_TLD = new Set(['app','zip','mov','sh','py','md','so','cc','pl','rs','mm','cs','ps','js','ts','go','rb','kt','hh','sys','lnk','log','pid','exe','dll','bin','dat','json','xml','csv','txt','plist','conf','cfg','ini','cpp','hpp','c','h','m','swift','dylib','kext','pem','crt','cer','key','tmp','bak','msi','pkg','dmg','lock','yaml','yml','html','htm','css','png','jpg','jpeg','gif','svg','ico','pdf','gz','tar','tgz','db','sqlite','etl','evtx','mjs','framework','bundle','systemextension','appex','xpc','plugin']);
+// Generic TLDs accepted in free text (every 2-letter ccTLD is accepted too).
+const LX_TLDS = new Set(('com net org edu gov mil int info biz io co app dev ai cloud online site tech xyz top store shop blog news live tv me pro name mobi asia tel jobs travel museum aero coop cat ' +
+  'arpa local lan corp internal intranet home localdomain test example invalid onion ' +
+  'microsoft windows office azure google goog gle youtube android chrome apple icloud amazon aws prime netflix zoom bing skype xbox ' +
+  'page link click digital network network systems services solutions software security email global world today group company ' +
+  'agency center media studio design space website web host hosting club life work works zone one plus fun run ' +
+  'cloudflare salesforce oracle ibm cisco adobe dell hp intel sap vmware citrix okta slack box dropbox github gitlab docker ' +
+  'bank finance financial insurance health care law legal capital ventures partners consulting').split(/\s+/));
+// Bundle ids / reverse-DNS ("com.apple.Safari") look like domains but are not.
+const LX_REVERSE_ROOTS = new Set(['com','org','net','io','edu','gov','co','de','uk','fr','es','jp','cn','ru','it','nl','me']);
+
+const LX_DOMAIN_RE = /(?<![\w.\-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,22}[a-z])(?![\w-]|\.[\w-])/gi;
+// Fields that name a host explicitly: trusted even with an unusual TLD.
+const LX_HOST_FIELD_RE = /\b(?:host(?:name)?|domain|sni|server[ _]?name|fqdn|dest(?:ination)?[ _]?host|url)\s*[:=]\s*["']?(?:[a-z][a-z0-9+.\-]*:\/\/)?([a-z0-9][a-z0-9.\-]*\.[a-z][a-z0-9\-]*)/gi;
+const LX_URL_RE = /\b[a-z][a-z0-9+.\-]*:\/\/(?:[^\s\/@"']*@)?([a-z0-9][a-z0-9.\-]*\.[a-z][a-z0-9\-]*)/gi;
+
+function _lxValidDomain(d, trusted) {
+  d = d.toLowerCase().replace(/\.+$/, '');
+  if (d.length < 4 || d.length > 253) return null;
+  const labels = d.split('.');
+  if (labels.length < 2 || labels.some(l => !l || l.length > 63)) return null;
+  const tld = labels[labels.length - 1];
+  if (!/^[a-z][a-z0-9-]*[a-z]$/.test(tld)) return null;            // rules out IPs / versions
+  if (LX_REVERSE_ROOTS.has(labels[0]) && labels.length >= 3) return null; // com.apple.Safari
+  if (LX_AMBIG_TLD.has(tld) && (labels.length < 3 || !(LX_TLDS.has(tld) || tld.length === 2))) return null;
+  if (!trusted && !(LX_TLDS.has(tld) || tld.length === 2)) return null;
+  if (/^\d+$/.test(labels[labels.length - 2]) && labels.length === 2) return null; // "1.ms"
+  return d;
+}
+
+// Process name terminators after "process: NAME" (names may contain spaces).
+// Netskope traffic lines, most specific first (only the first match is used).
+const LX_PROC_RES = [
+  /process: (.+?) to (?:private ip|host|ip): /,              // tunnel / bypass (A)
+  /to process (.+?) (?:ip|host): /,                           // UDP bypass (C)
+  /from process: (.+?), /,                                    // bypass (B)
+];
+// Quoted values, e.g. JSON {"pname":"Microsoft Word","ppname":"launchd"}
+const LX_PROC_QUOTED_RE = /\b(?:process(?:[ _]?name)?|proc(?:ess)?Name|p?pname|image(?:[ _]?name)?|app(?:lication)?[ _]?path|exe(?:cutable)?(?:[ _]?(?:name|path))?)["']?\s*[:=]\s*"([^"]{1,200})"/gi;
+// Unquoted "process name: Foo Bar" up to the next field / separator.
+const LX_PROC_FIELD_RE = /\b(?:process(?:[ _]?name)?|proc(?:ess)?Name|p?pname|image(?:[ _]?name)?)\s*[:=]\s*(?!")(.+?)(?=\s*(?:[,;\]\)\}|]|$)|\s+(?:to|pid|ppid|with|from|for|on|ip|host|addr|path|user|uid|tid|is|was|has)\b|\s+\(|\s+\[)/i;
+const LX_EXE_PATH_RE = /[\\\/]([^\\\/:*?"<>|\r\n]{1,120}?\.exe)\b/gi;          // C:\…\Netskope Endpoint DLP.exe
+const LX_EXE_RE      = /(?<![\w.\-\\\/])([\w.\-+]{1,120}\.exe)\b/gi;              // chrome.exe
+const LX_MACOS_RE    = /\/Contents\/MacOS\/([^\/\r\n"',;:()\[\]{}<>=|]{1,120}?)(?=\s*(?:["',;:()\[\]{}<>=|]|$)|\/|\s+(?:to|pid|with|from|for|is|was|has|and|on|at|in|exited|started|launched|running)\b)/g;
+const LX_MACAPP_RE   = /\/([^\/\r\n"',;:()\[\]{}<>=|]{1,120}?)\.app(?=[\/\s"',;:)\]]|$)/g;
+const LX_UNIX_RE     = /(?<![\w.\-])\/(?:usr\/(?:local\/)?)?(?:s?bin|libexec)\/([\w.+\-]{2,80})(?![\w.\/\-])/g;
+
+function _lxCleanBin(b) {
+  if (!b) return null;
+  b = b.replace(/^["'\s]+|["'\s.,;:]+$/g, '').replace(/\s+/g, ' ');
+  b = b.replace(/\s*[\(\[]\d+[\)\]]$/, '');          // "Google Chrome (1234)" / "[1234]"
+  const slash = Math.max(b.lastIndexOf('\\'), b.lastIndexOf('/'));
+  if (slash >= 0) b = b.slice(slash + 1);            // full path → basename
+  b = b.trim();
+  if (b.length < 2 || b.length > 100) return null;
+  if (/^[\d.:\-\/ ]+$/.test(b)) return null;          // numbers, IPs, dates
+  if (/^(?:unknown|none|null|n\/a|na|-|\(null\)|system idle process)$/i.test(b)) return null;
+  if (/[=<>{}|]/.test(b)) return null;
+  return b;
+}
+
+function _lxExtract(rows) {
+  const domains = new Map(), bins = new Map();   // key(lowercase) → { v, n }
+  const add = (map, v, keyLower) => {
+    const k = keyLower ? v.toLowerCase() : v;
+    const e = map.get(k);
+    if (e) e.n++; else map.set(k, { v, n: 1 });
+  };
+  for (const r of rows) {
+    const line = r.raw || r.msg || '';
+    if (!line) continue;
+    const seenD = new Set(), seenB = new Set();   // count each item once per line
+    const pushD = (d, trusted) => { const v = _lxValidDomain(d, trusted); if (v && !seenD.has(v)) { seenD.add(v); add(domains, v, false); } };
+    const pushB = b => { const v = _lxCleanBin(b); if (v && !seenB.has(v.toLowerCase())) { seenB.add(v.toLowerCase()); add(bins, v, true); } };
+    let m;
+    if (line.indexOf('.') >= 0) {
+      LX_HOST_FIELD_RE.lastIndex = 0; while ((m = LX_HOST_FIELD_RE.exec(line))) pushD(m[1], true);
+      if (line.indexOf('://') >= 0) { LX_URL_RE.lastIndex = 0; while ((m = LX_URL_RE.exec(line))) pushD(m[1], true); }
+      LX_DOMAIN_RE.lastIndex = 0; while ((m = LX_DOMAIN_RE.exec(line))) pushD(m[1], false);
+    }
+    if (/process|pname|image|exe/i.test(line)) {
+      let found = false;
+      for (const re of LX_PROC_RES) { const pm = line.match(re); if (pm) { pushB(pm[1]); found = true; break; } }
+      if (line.indexOf('"') >= 0) { LX_PROC_QUOTED_RE.lastIndex = 0; while ((m = LX_PROC_QUOTED_RE.exec(line))) { pushB(m[1]); found = true; } }
+      if (!found) { const pm = line.match(LX_PROC_FIELD_RE); if (pm) pushB(pm[1]); }
+    }
+    if (/\.exe/i.test(line)) {
+      // Path matches may contain spaces; skip bare matches that fall inside one
+      // ("…\Netskope Endpoint DLP.exe" must not also yield "DLP.exe").
+      const spans = [];
+      LX_EXE_PATH_RE.lastIndex = 0; while ((m = LX_EXE_PATH_RE.exec(line))) { pushB(m[1]); spans.push([m.index, m.index + m[0].length]); }
+      LX_EXE_RE.lastIndex = 0;
+      while ((m = LX_EXE_RE.exec(line))) { const at = m.index; if (!spans.some(([a, b]) => at >= a && at < b)) pushB(m[1]); }
+    }
+    if (line.indexOf('/') >= 0) {
+      if (line.indexOf('/Contents/MacOS/') >= 0) { LX_MACOS_RE.lastIndex = 0; while ((m = LX_MACOS_RE.exec(line))) pushB(m[1]); }
+      else if (line.indexOf('.app') >= 0)        { LX_MACAPP_RE.lastIndex = 0; while ((m = LX_MACAPP_RE.exec(line))) pushB(m[1]); }
+      if (/\/(?:s?bin|libexec)\//.test(line))   { LX_UNIX_RE.lastIndex = 0;   while ((m = LX_UNIX_RE.exec(line)))   pushB(m[1]); }
+    }
+  }
+  const toArr = map => [...map.values()];
+  return { domains: toArr(domains), bins: toArr(bins) };
+}
+
+const _lxCache = new WeakMap();   // rows array → extraction (auto-invalidates on new bundle)
+function _lxExtractCached(rows) {
+  let r = _lxCache.get(rows);
+  if (!r) { r = _lxExtract(rows); _lxCache.set(rows, r); }
+  return r;
+}
+
+const _lx = { open: false, kind: 'domains', scope: 'view', q: '', sort: 'count', sel: { domains: new Set(), bins: new Set() }, data: null, last: -1, timer: null };
+
+// Rows currently shown by the Log Viewer (all filters applied), in either mode.
+function _lxViewRows() {
+  if (!state.globalSearchMode) return state.filteredRows || [];
+  const q = (document.getElementById('log-search')?.value || '').trim();
+  const re = state.logRegexMode ? state.logCompiledRe : null;
+  const ql = q.toLowerCase();
+  const hf = state.logHistoFilter;
+  return buildGlobalLogIndex().filter(r => {
+    if (!state.activeLevels.has(r.level)) return false;
+    if (hf.minMs) { const t = _tsToMs(r.ts); if (!t || t < hf.minMs || t > hf.maxMs) return false; }
+    if (!_rowPassesRefine(r)) return false;
+    if (!q) return true;
+    const hit = re ? re.test(r.raw || '') : (r.raw || '').toLowerCase().includes(ql);
+    return state.logInvertMode ? !hit : hit;
+  });
+}
+
+function _lxCompute() {
+  let res;
+  if (_lx.scope === 'all') {
+    const dm = new Map(), bm = new Map();
+    const merge = (dst, arr, lower) => arr.forEach(e => {
+      const k = lower ? e.v.toLowerCase() : e.v; const x = dst.get(k);
+      if (x) x.n += e.n; else dst.set(k, { v: e.v, n: e.n });
+    });
+    for (const rows of Object.values(state.parsedLogs)) {
+      const r = _lxExtractCached(rows); merge(dm, r.domains, false); merge(bm, r.bins, true);
+    }
+    res = { domains: [...dm.values()], bins: [...bm.values()] };
+  } else if (_lx.scope === 'file') {
+    const rows = state.parsedLogs[state.currentFile] || [];
+    res = _lxExtractCached(rows);
+  } else {
+    const rows = _lxViewRows();
+    const file = state.parsedLogs[state.currentFile];
+    // Nothing filtered out: reuse the cached whole-file extraction
+    res = (!state.globalSearchMode && file && rows.length === file.length) ? _lxExtractCached(file) : _lxExtract(rows);
+  }
+  _lx.data = res;
+}
+
+function toggleLogLists(force) {
+  _lx.open = typeof force === 'boolean' ? force : !_lx.open;
+  const dr = document.getElementById('log-lists-drawer');
+  const bt = document.getElementById('log-lists-btn');
+  if (dr) dr.style.display = _lx.open ? 'flex' : 'none';
+  if (bt) bt.classList.toggle('active', _lx.open);
+  if (_lx.open) lxRefresh();
+}
+
+// Called after the Log Viewer re-filters; recomputes only what may have changed.
+function lxOnLogChange() {
+  if (!_lx.open || _lx.scope === 'all') return;
+  clearTimeout(_lx.timer);
+  _lx.timer = setTimeout(lxRefresh, 250);
+}
+
+function lxRefresh() {
+  if (!_lx.open) return;
+  const body = document.getElementById('lx-list');
+  if (body) body.innerHTML = '<div class="lx-empty">Analyzing logs…</div>';
+  setTimeout(() => { _lxCompute(); lxRender(); }, 0);
+}
+
+function lxSetKind(k)  { _lx.kind = k; _lx.last = -1; lxRender(); }
+function lxSetScope(s) { _lx.scope = s; lxRefresh(); }
+function lxSetSort(s)  { _lx.sort = s; lxRender(); }
+function lxOnFilter(v) { _lx.q = v.trim().toLowerCase(); _lx.last = -1; lxRender(); }
+
+function _lxVisible() {
+  const arr = (_lx.data?.[_lx.kind] || []).filter(e => !_lx.q || e.v.toLowerCase().includes(_lx.q));
+  if (_lx.sort === 'az') arr.sort((a, b) => a.v.localeCompare(b.v, undefined, { sensitivity: 'base' }));
+  else arr.sort((a, b) => b.n - a.n || a.v.localeCompare(b.v, undefined, { sensitivity: 'base' }));
+  return arr;
+}
+
+function lxRender() {
+  const d = _lx.data || { domains: [], bins: [] };
+  const sel = _lx.sel[_lx.kind];
+  // Drop selections that no longer exist in this scope
+  const present = new Set(d[_lx.kind].map(e => e.v));
+  for (const v of [...sel]) if (!present.has(v)) sel.delete(v);
+
+  const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+  setTxt('lx-count-domains', d.domains.length.toLocaleString());
+  setTxt('lx-count-bins', d.bins.length.toLocaleString());
+  document.getElementById('lx-tab-domains')?.classList.toggle('active', _lx.kind === 'domains');
+  document.getElementById('lx-tab-bins')?.classList.toggle('active', _lx.kind === 'bins');
+  const scopeSel = document.getElementById('lx-scope'); if (scopeSel) scopeSel.value = _lx.scope;
+  const sortSel  = document.getElementById('lx-sort');  if (sortSel) sortSel.value = _lx.sort;
+  const filt = document.getElementById('lx-filter');
+  if (filt) filt.placeholder = _lx.kind === 'domains' ? 'Filter domains…' : 'Filter binaries…';
+
+  const vis = _lxVisible();
+  _lx.visible = vis;
+  const list = document.getElementById('lx-list');
+  if (list) {
+    if (!vis.length) {
+      list.innerHTML = `<div class="lx-empty">${(d[_lx.kind].length ? 'Nothing matches the filter.' : (_lx.kind === 'domains' ? 'No domains found' : 'No binaries found') + (_lx.scope === 'view' ? ' in the lines currently shown.' : _lx.scope === 'file' ? ' in this file.' : ' in the bundle.'))}</div>`;
+    } else {
+      const MAX = 5000;
+      list.innerHTML = vis.slice(0, MAX).map((e, i) => `<label class="lx-item${sel.has(e.v) ? ' sel' : ''}" data-i="${i}">
+          <input type="checkbox" ${sel.has(e.v) ? 'checked' : ''} onclick="lxToggleItem(event,${i})">
+          <span class="lx-name" title="${esc(e.v)}">${esc(e.v)}</span>
+          <span class="lx-n" title="Lines that mention it">${e.n.toLocaleString()}</span>
+          <button type="button" class="lx-go" title="Search the logs for this" onclick="event.preventDefault();event.stopPropagation();lxSearch(${i})">🔍</button>
+        </label>`).join('') + (vis.length > MAX ? `<div class="lx-empty">Showing first ${MAX.toLocaleString()} of ${vis.length.toLocaleString()}. Use the filter to narrow down (copy still includes all).</div>` : '');
+    }
+  }
+  lxUpdateFooter();
+}
+
+function lxUpdateFooter() {
+  const sel = _lx.sel[_lx.kind];
+  const vis = _lx.visible || [];
+  const nSelVis = vis.reduce((s, e) => s + (sel.has(e.v) ? 1 : 0), 0);
+  const all = document.getElementById('lx-all');
+  if (all) { all.checked = vis.length > 0 && nSelVis === vis.length; all.indeterminate = nSelVis > 0 && nSelVis < vis.length; }
+  const what = sel.size ? `${sel.size.toLocaleString()} selected` : `all ${vis.length.toLocaleString()}${_lx.q ? ' shown' : ''}`;
+  const info = document.getElementById('lx-sel-info');
+  if (info) info.textContent = sel.size ? `${sel.size.toLocaleString()} selected` : 'None selected: copy takes every item shown';
+  document.querySelectorAll('#log-lists-drawer .lx-copy').forEach(b => { b.dataset.what = what; b.title = `Copy ${what}`; });
+  const clr = document.getElementById('lx-clear-sel'); if (clr) clr.style.visibility = sel.size ? 'visible' : 'hidden';
+}
+
+function lxToggleItem(ev, i) {
+  ev.stopPropagation();
+  const vis = _lx.visible || []; const sel = _lx.sel[_lx.kind];
+  const on = ev.target.checked;
+  // Shift-click selects / unselects the whole range since the last click
+  const from = ev.shiftKey && _lx.last >= 0 ? Math.min(_lx.last, i) : i;
+  const to   = ev.shiftKey && _lx.last >= 0 ? Math.max(_lx.last, i) : i;
+  const rowsEl = document.querySelectorAll('#lx-list .lx-item');
+  for (let k = from; k <= to; k++) {
+    const e = vis[k]; if (!e) continue;
+    if (on) sel.add(e.v); else sel.delete(e.v);
+    const el = rowsEl[k];
+    if (el) { el.classList.toggle('sel', on); const cb = el.querySelector('input'); if (cb) cb.checked = on; }
+  }
+  _lx.last = i;
+  lxUpdateFooter();
+}
+
+function lxSelectAll(on) {
+  const sel = _lx.sel[_lx.kind];
+  (_lx.visible || []).forEach(e => on ? sel.add(e.v) : sel.delete(e.v));
+  lxRender();
+}
+function lxClearSel() { _lx.sel[_lx.kind].clear(); lxRender(); }
+
+function lxSearch(i) {
+  const e = (_lx.visible || [])[i]; if (!e) return;
+  const input = document.getElementById('log-search'); if (!input) return;
+  if (state.logRegexMode) { state.logRegexMode = false; document.getElementById('log-regex-btn')?.classList.remove('regex-active'); }
+  input.value = e.v;
+  onSearch();
+}
+
+function _lxItemsToCopy() {
+  const sel = _lx.sel[_lx.kind];
+  const vis = _lx.visible || [];
+  // Keep the on-screen order; selected items hidden by the filter are still copied.
+  if (!sel.size) return vis.map(e => e.v);
+  const inVis = vis.filter(e => sel.has(e.v)).map(e => e.v);
+  const shown = new Set(inVis);
+  return inVis.concat([...sel].filter(v => !shown.has(v)));
+}
+
+function lxCopy(sep, btn) {
+  const items = _lxItemsToCopy();
+  if (!items.length) return;
+  const text = items.join(sep);
+  const done = ok => {
+    if (!btn) return;
+    const orig = btn.innerHTML;
+    btn.innerHTML = ok ? `✓ Copied ${items.length.toLocaleString()}` : '✕ Copy failed';
+    setTimeout(() => { btn.innerHTML = orig; }, 1500);
+  };
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy'); ta.remove(); done(ok);
+    } catch { done(false); }
+  };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => done(true), fallback);
+  else fallback();
+}
+
 // ─── Log Viewer ───────────────────────────────────────────────────────────────
 function populateFileSelect() {
   const sel = document.getElementById('log-file-select');
@@ -7380,6 +7775,7 @@ function applyFilters() {
     `${state.filteredRows.length.toLocaleString()} / ${rows.length.toLocaleString()} lines`;
   buildLogHistogram(rows.filter(r => state.activeLevels.has(r.level)));
   renderVirtualLog();
+  lxOnLogChange();
 }
 
 function toggleLogSort() {
@@ -7589,6 +7985,7 @@ function runGlobalSearch() {
   if (!state.globalSearchMode) return;
   clearTimeout(_globalSearchTimer);
   _globalSearchTimer = setTimeout(_execGlobalSearch, 180);
+  lxOnLogChange();
 }
 
 function _execGlobalSearch() {

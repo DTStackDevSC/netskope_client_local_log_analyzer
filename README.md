@@ -37,7 +37,7 @@ A pinned header that persists across all tabs, showing the most important contex
 |---|---|
 | 🔍 **Findings & Recommendations** | Detected issues ranked by severity with evidence links and recommended actions |
 | 📊 **Log Summary** | Histogram, file inventory, and log-level breakdown |
-| 📋 **Log Viewer** | Virtual-scroll log viewer with filter, regex, invert, and per-finding quick-jump |
+| 📋 **Log Viewer** | Virtual-scroll log viewer with filter, regex, invert, and per-finding quick-jump. **🧾 Domains & Binaries** lists every domain and binary (Windows `.exe` and macOS process names) found in the shown lines, current file or whole bundle; select some or all and copy them one per line or comma-separated |
 | 🔄 **Traffic** | Steering events, bypass activity, and tunnel transitions |
 | 🌐 **GSLB** | Gateway selection history and PoP switching analysis |
 | 🔒 **NPA** | Private Access tunnel events and connectivity status |
