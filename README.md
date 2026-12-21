@@ -9,6 +9,7 @@ A zero-dependency, single-file HTML diagnostic tool for analyzing Netskope Clien
 1. Download **`index.html`** from this repo (or the versioned file for the latest release from [`releases/`](releases/)).
 2. Open it in any modern browser (Chrome, Edge, Firefox, Safari).
 3. Drop a Netskope Client log ZIP onto the drop zone.
+   No ZIP? Drop just the **`nsdebuglog.log`** (or several loose logs, e.g. `nsdebuglog.log` + `nsdebuglog.1.log`, `.gz` accepted). Log-based tabs and findings work; config/device panels need the full bundle.
 4. Start on the **Findings & Recommendations** tab.
 
 `index.html` is always the current version. Prior releases are archived in the [`releases/`](releases/) folder.

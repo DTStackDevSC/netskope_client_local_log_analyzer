@@ -1039,7 +1039,7 @@ body {
   <div class="header-logo">Netskope <span>Log Analyzer</span>
     <span id="version-badge" style="font-size:10px;font-weight:500;background:var(--bg3);color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:1px 7px;margin-left:10px;vertical-align:middle;letter-spacing:0.02em">v1.8.0</span>
   </div>
-  <div class="header-sub" id="header-sub">Drop a Netskope diagnostic ZIP to begin</div>
+  <div class="header-sub" id="header-sub">Drop a Netskope diagnostic ZIP or a single nsdebuglog.log to begin</div>
   <div class="header-right">
     <label style="font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer;margin-right:12px">
       <input type="checkbox" id="beta-toggle" onchange="toggleBetaTabs(this.checked)">
@@ -1047,8 +1047,8 @@ body {
     </label>
     <button class="upload-btn secondary" id="btn-export" style="display:none" onclick="exportReport()" title="Download plain-text analysis report">📄 Export Report</button>
     <button class="upload-btn secondary" id="btn-clear" style="display:none" onclick="clearData()">Clear</button>
-    <button class="upload-btn" onclick="document.getElementById('file-input').click()">📂 Open ZIP</button>
-    <input type="file" id="file-input" accept=".zip" style="display:none">
+    <button class="upload-btn" onclick="document.getElementById('file-input').click()" title="Open a diagnostic ZIP, or one or more loose log files (e.g. nsdebuglog.log)">📂 Open ZIP / Log</button>
+    <input type="file" id="file-input" accept=".zip,.log,.txt,.gz,.pcap,.pcapng" multiple style="display:none">
   </div>
 </div>
 
@@ -1079,7 +1079,7 @@ body {
   <div id="drop-zone">
     <div class="drop-icon">📦</div>
     <div class="drop-title">Drop Netskope Diagnostic ZIP here</div>
-    <div class="drop-sub">or click "Open ZIP" above</div>
+    <div class="drop-sub">or just an <b>nsdebuglog.log</b> (one or more loose log files) · or click "Open ZIP / Log" above</div>
     <div class="drop-formats">
       <span class="fmt-tag">nsdebuglog.log</span>
       <span class="fmt-tag">npadebuglog.log</span>
@@ -1377,7 +1377,7 @@ body {
 
 <script>
 // ─── Version ─────────────────────────────────────────────────────────────────
-const TOOL_VERSION = '1.32.0';
+const TOOL_VERSION = '1.33.0';
 
 // Parse Netskope R-release tag from version string.
 // The build number / 20 drifts from the real release number (e.g. '143.0.0.2855' gives 142),
@@ -1464,6 +1464,7 @@ const state = {
   infiotAppx:        null,  // parsed raw_inf_config.json (AppX QoS policies)
   identity: null,     // { username, email, domain, upn, source }
   zipFilename: null,
+  looseMode: false,   // true when loose log files were loaded instead of a ZIP
   epdlp: null,        // { version, user, deviceId, os, timezone, status, fallback, bypass, policyFingerprint, policyLastLoad }
   aiDiscovery: null,  // parsed ai_discovery_gef_debug.json
   aiNetTelemetry: null, // parsed ai_net_telemetry_gef_debug.json (R143+)
@@ -1745,10 +1746,104 @@ function extractConfigInfo(cfg) {
   return info;
 }
 
+// Bundle files the tool reads (by base name)
+const BUNDLE_TEXT_FILES = ['nsdebuglog.log','npadebuglog.log','nsDiag.log','nsAppUI.log',
+  'SystemInfo.log','nsconfig.json','metrics.json','dem.json','nsbypass.json',
+  'appInfo.log','network-state.log','nsexception.json','npaexceptions.json',
+  'nsuser.conf','nsuserconfig.json','nsinternal.json',
+  'nssteering.json','nsbwanconfig.json','eventcache.json',
+  'nsdeviceid.json','nsdeviceidstatus.json',
+  'nsbwandebuglog.log','nsbwandebuglog_old.log','nsbwanclient.log','nsbwanuidebuglog.log',
+  'nsepdlpconfig.json','ai_discovery_gef_debug.json','ai_net_telemetry_gef_debug.json','infiot-client-config.json'];
+
+// ─── Input entry point: ZIP or loose log files ────────────────────────────────
+async function readFileBytes(file) {
+  // file.arrayBuffer() avoids Chrome's quarantine check on FileReader (see loadZip)
+  if (typeof file.arrayBuffer === 'function') return file.arrayBuffer();
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload  = e => resolve(e.target.result);
+    fr.onerror = () => reject(fr.error || new Error('FileReader failed'));
+    fr.readAsArrayBuffer(file);
+  });
+}
+
+const _isZipBytes  = ab => { const m = new Uint8Array(ab, 0, Math.min(4, ab.byteLength)); return m[0] === 0x50 && m[1] === 0x4B && (m[2] === 0x03 || m[2] === 0x05 || m[2] === 0x07); };
+const _isGzipBytes = ab => { const m = new Uint8Array(ab, 0, Math.min(2, ab.byteLength)); return m[0] === 0x1F && m[1] === 0x8B; };
+
+// Map a loose file name to the name the parsers expect.
+// "nsdebuglog (2).log", "Copy of NSDebugLog.log", "host_nsdebuglog.log" → nsdebuglog.log;
+// rotated copies (".1.log") keep their index. Unknown logs are assumed to be
+// nsdebuglog format (the most common single file shared) if that slot is free.
+function looseFileName(name, taken) {
+  let base = name.split(/[\\/]/).pop()
+    .replace(/\.gz$/i, '')
+    .replace(/\s*\(\d+\)(?=\.[^.]+$)/, '')     // browser duplicate suffix " (2)"
+    .trim();
+  const known = BUNDLE_TEXT_FILES.find(k => k.toLowerCase() === base.toLowerCase());
+  if (known) return known;
+  const lower = base.toLowerCase();
+  for (const stem of ['nsdebuglog', 'npadebuglog']) {
+    if (!lower.includes(stem)) continue;
+    const rot = lower.match(/\.(\d+)\.(?:log|txt)$/);
+    return rot ? `${stem}.${rot[1]}.log` : `${stem}.log`;
+  }
+  if (!taken['nsdebuglog.log'] && !taken['nsDiag.log']) return 'nsdebuglog.log';
+  return /\.log$/i.test(base) ? base : base.replace(/\.[^.]*$/, '') + '.log';
+}
+
+async function loadInput(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  try {
+    showLoading('Reading file…');
+    const datas = [];
+    for (const f of files) datas.push(await readFileBytes(f));
+    const zipIdx = datas.findIndex(_isZipBytes);
+    if (zipIdx >= 0) {
+      if (files.length > 1) alert(`A ZIP bundle was found among the selected files — loading only ${files[zipIdx].name}.`);
+      return loadZip(files[zipIdx], datas[zipIdx]);
+    }
+    return loadLooseFiles(files, datas);
+  } catch (e) {
+    hideLoading();
+    alert('Failed to read file: ' + e.message);
+  }
+}
+
+// Loose log files (no ZIP): typically just nsdebuglog.log
+async function loadLooseFiles(files, datas) {
+  state.files = {};
+  state.pcaps = {};
+  state.epdlpEncrypted = null;
+  state.looseMode = true;
+  state.zipFilename = files.length === 1 ? files[0].name : `${files[0].name} (+${files.length - 1})`;
+  try {
+    const dec = new TextDecoder('utf-8');
+    // Named files first so a guessed "nsdebuglog.log" never steals a real one's slot
+    const order = files.map((f, i) => i)
+      .sort((a, b) => (/nsdebuglog|npadebuglog/i.test(files[b].name) ? 1 : 0) - (/nsdebuglog|npadebuglog/i.test(files[a].name) ? 1 : 0));
+    for (const i of order) {
+      const f = files[i];
+      showLoading(`Reading ${f.name}…`);
+      if (/\.(pcap|pcapng)$/i.test(f.name)) { state.pcaps[f.name] = datas[i]; continue; }
+      const text = _isGzipBytes(datas[i]) ? await inflateGzip(datas[i]) : dec.decode(datas[i]);
+      let target = looseFileName(f.name, state.files);
+      if (state.files[target] != null) target = target.replace(/\.log$/, '') + '_' + i + '.log';
+      state.files[target] = text;
+    }
+    processFiles();
+  } catch (e) {
+    hideLoading();
+    alert('Failed to read log: ' + e.message);
+  }
+}
+
 // ─── ZIP loading ──────────────────────────────────────────────────────────────
-async function loadZip(file) {
+async function loadZip(file, preRead) {
   showLoading('Loading ZIP…');
   state.zipFilename = file.name;
+  state.looseMode = false;
   // Clear files from any previous load so stale data cannot bleed into the new parse
   state.files = {};
   state.pcaps = {};
@@ -1760,7 +1855,9 @@ async function loadZip(file) {
     // (e.g. shared via Slack or AirDrop) and throws a DOMException NotFoundError.
     // file.arrayBuffer() bypasses that restriction.
     let rawData;
-    if (typeof file.arrayBuffer === 'function') {
+    if (preRead) {
+      rawData = preRead;
+    } else if (typeof file.arrayBuffer === 'function') {
       rawData = await file.arrayBuffer();
     } else {
       // Fallback for older browsers: explicit FileReader
@@ -1773,14 +1870,7 @@ async function loadZip(file) {
     }
 
     const zip = await JSZip.loadAsync(rawData);
-    const textFiles = ['nsdebuglog.log','npadebuglog.log','nsDiag.log','nsAppUI.log',
-      'SystemInfo.log','nsconfig.json','metrics.json','dem.json','nsbypass.json',
-      'appInfo.log','network-state.log','nsexception.json','npaexceptions.json',
-      'nsuser.conf','nsuserconfig.json','nsinternal.json',
-      'nssteering.json','nsbwanconfig.json','eventcache.json',
-      'nsdeviceid.json','nsdeviceidstatus.json',
-      'nsbwandebuglog.log','nsbwandebuglog_old.log','nsbwanclient.log','nsbwanuidebuglog.log',
-      'nsepdlpconfig.json','ai_discovery_gef_debug.json','ai_net_telemetry_gef_debug.json','infiot-client-config.json'];
+    const textFiles = BUNDLE_TEXT_FILES;
 
     // Include the primary log + most recent rotated copy (.1.log only).
     // Also include all BWAN client logs (plain + gzip-compressed rotated).
@@ -2350,7 +2440,8 @@ function renderDeviceBar() {
   // Header-sub stays for window title context
   const rangeStr = ltr ? ` · ${ltr.first.slice(0,10)} ${ltr.first.slice(11,16)} → ${ltr.last.slice(11,16)}` : '';
   document.getElementById('header-sub').textContent =
-    s['Hostname'] ? `${s['Hostname']}${rTag ? ' · '+rTag : ''}${rangeStr}` : 'Loaded';
+    s['Hostname'] ? `${s['Hostname']}${rTag ? ' · '+rTag : ''}${rangeStr}`
+    : state.looseMode ? `${state.zipFilename}${rangeStr}` : 'Loaded';
 }
 
 function renderDashboard() {
@@ -5343,6 +5434,16 @@ function buildBundleHealth() {
 
   const cls  = coreAbsent.length ? 'bh-critical' : keyAbsent.length ? 'bh-warn' : 'bh-ok';
   const icon = coreAbsent.length ? '🔴' : keyAbsent.length ? '⚠️' : '📦';
+
+  if (state.looseMode) {
+    const names = Object.keys(state.files);
+    return `<details class="bh-strip bh-warn">
+    <summary>📄 Loose log mode · ${esc(names.join(', '))} loaded without the ZIP — config, device and status panels need the full bundle <span style="opacity:.4;font-size:9px;margin-left:2px">▾</span></summary>
+    <div class="bh-body">
+      <div style="font-size:11px;color:var(--muted)">Log Viewer, Log Summary, Traffic, GSLB, Timeline and log-based findings work from the log alone. Findings that rely on nsconfig.json, nsuser.conf, SystemInfo.log or other bundle files are not available.</div>
+    </div>
+  </details>`;
+  }
 
   const summaryText = absent.length === 0
     ? `Bundle complete · ${present.length}/${TRACKED.length} files loaded`
@@ -10020,11 +10121,10 @@ dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-ove
 dropZone.addEventListener('drop', e => {
   e.preventDefault();
   dropZone.classList.remove('drag-over');
-  const file = e.dataTransfer.files[0];
-  if (file) loadZip(file);
+  if (e.dataTransfer.files.length) loadInput(e.dataTransfer.files);
 });
 fileInput.addEventListener('change', () => {
-  if (fileInput.files[0]) loadZip(fileInput.files[0]);
+  if (fileInput.files.length) loadInput(fileInput.files);
   fileInput.value = '';
 });
 
@@ -10075,7 +10175,7 @@ function clearData() {
   document.getElementById('device-bar').style.display = 'none';
   document.getElementById('btn-clear').style.display = 'none';
   document.getElementById('btn-export').style.display = 'none';
-  document.getElementById('header-sub').textContent = 'Drop a Netskope diagnostic ZIP to begin';
+  document.getElementById('header-sub').textContent = 'Drop a Netskope diagnostic ZIP or a single nsdebuglog.log to begin';
 }
 
 // ─── Export Report ────────────────────────────────────────────────────────────
