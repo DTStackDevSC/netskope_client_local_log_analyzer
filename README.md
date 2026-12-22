@@ -10,6 +10,7 @@ A zero-dependency, single-file HTML diagnostic tool for analyzing Netskope Clien
 2. Open it in any modern browser (Chrome, Edge, Firefox, Safari).
 3. Drop a Netskope Client log ZIP onto the drop zone.
    No ZIP? Drop just the **`nsdebuglog.log`** (or several loose logs, e.g. `nsdebuglog.log` + `nsdebuglog.1.log`, `.gz` accepted). Log-based tabs and findings work; config/device panels need the full bundle.
+   All rotated `nsdebuglog.N.log` / `npadebuglog.N.log` files in the ZIP are loaded, not only the latest.
 4. Start on the **Findings & Recommendations** tab.
 
 `index.html` is always the current version. Prior releases are archived in the [`releases/`](releases/) folder.
@@ -67,6 +68,7 @@ Generate a self-contained HTML diagnostic report from any loaded log bundle — 
 ```
 index.html          ← current version (download this)
 releases/           ← archived releases (netskope_log_analyzer_vX.Y.Z.html)
+tests/              ← browser tests (not needed to use the tool)
 ```
 
 `index.html` on `main` is always the latest release. Prior versions in `releases/` are provided for rollback — download the specific file and open it directly in your browser.
@@ -78,7 +80,19 @@ releases/           ← archived releases (netskope_log_analyzer_vX.Y.Z.html)
 - A modern browser (Chrome 90+, Edge 90+, Firefox 88+, Safari 15+)
 - A Netskope Client log bundle (ZIP exported from the client or collected via support tools)
 
-No internet connection is required after downloading the tool. All analysis runs locally — no log data is ever uploaded or transmitted.
+No internet connection is required after downloading the tool. All analysis runs locally — no log data is ever uploaded or transmitted. The page also carries a Content Security Policy that makes the browser refuse network requests from it.
+
+---
+
+## Tests
+
+The tool itself has no dependencies. The browser tests need Node.js 22+:
+
+```
+npm ci
+npx playwright install chromium
+npm test
+```
 
 ---
 

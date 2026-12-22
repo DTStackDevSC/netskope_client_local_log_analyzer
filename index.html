@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Everything runs locally: this policy makes the browser refuse network requests from the page
+     and blocks external scripts. Inline scripts are needed by the single-file design. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Netskope Client Log Analyzer</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22#0d1117%22/%3E%3Crect x=%222%22 y=%222%22 width=%2260%22 height=%2260%22 rx=%2212%22 fill=%22none%22 stroke=%22#2f81f7%22 stroke-width=%223%22/%3E%3Crect x=%2212%22 y=%2214%22 width=%2230%22 height=%225%22 rx=%222.5%22 fill=%22#8b949e%22/%3E%3Crect x=%2212%22 y=%2224%22 width=%2220%22 height=%225%22 rx=%222.5%22 fill=%22#f85149%22/%3E%3Crect x=%2212%22 y=%2234%22 width=%2214%22 height=%225%22 rx=%222.5%22 fill=%22#8b949e%22/%3E%3Crect x=%2212%22 y=%2244%22 width=%2210%22 height=%225%22 rx=%222.5%22 fill=%22#3fb950%22/%3E%3Ccircle cx=%2240%22 cy=%2238%22 r=%2210%22 fill=%22#0d1117%22 stroke=%22#58a6ff%22 stroke-width=%225%22/%3E%3Cpath d=%22M47.5 45.5l7 7%22 stroke=%22#58a6ff%22 stroke-width=%226%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
 <script>/*!
@@ -1377,7 +1380,7 @@ body {
 
 <script>
 // ─── Version ─────────────────────────────────────────────────────────────────
-const TOOL_VERSION = '1.33.0';
+const TOOL_VERSION = '1.33.1';
 
 // Parse Netskope R-release tag from version string.
 // The build number / 20 drifts from the real release number (e.g. '143.0.0.2855' gives 142),
@@ -1516,20 +1519,65 @@ function parseSTAgentLine(line) {
 
 // Format 2: npadebuglog
 // [KCKSIT-JS2:2026-05-08 12:21:53.088 -05:00] t424c [info] dest.cpp:923:func():0x0 msg
-const RE_NPA = /^\[([^:]+):(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})(?: [+-]\d{2}:\d{2})?\] (t\w+) \[(\w+)\] (?:(\S+\.\w+:\d+:\S+:\S+) )?(.+)$/;
+const RE_NPA = /^\[([^:]+):(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})(?: ([+-]\d{2}:\d{2}))?\] (t\w+) \[(\w+)\] (?:(\S+\.\w+:\d+:\S+:\S+) )?(.+)$/;
 
 function parseNPALine(line) {
   const m = line.match(RE_NPA);
   if (!m) return null;
   return {
     ts: m[2],
-    pid: '', tid: m[3],
-    level: m[4].toLowerCase(),
-    source: m[5] || '',
+    tzOffset: m[3] || '',   // applied by alignNpaTimestamps()
+    pid: '', tid: m[4],
+    level: m[5].toLowerCase(),
+    source: m[6] || '',
     component: m[1], // hostname
-    msg: m[6],
+    msg: m[7],
     raw: line,
   };
+}
+
+// npadebuglog lines carry local time plus an offset ("05:30 -05:00"); nsdebuglog has no offset
+// and is read as UTC. Rewrite the NPA timestamps to UTC so both logs share one time axis.
+// Safety net: both logs run until the bundle is collected, so if the end of nsdebuglog matches
+// the NPA wall clock instead of its UTC value, nsdebuglog is in local time too and the NPA
+// timestamps are left as written.
+function alignNpaTimestamps() {
+  const lastMs = (re, toMs) => {
+    let max = 0;
+    for (const [f, rows] of Object.entries(state.parsedLogs)) {
+      if (re.test(f)) for (const r of rows) { const ms = toMs(r); if (ms > max) max = ms; }
+    }
+    return max;
+  };
+  const utcMs = r => r.tzOffset ? _tsToMs(`${r.ts} ${r.tzOffset}`) : _tsToMs(r.ts);
+  const nsLast = lastMs(/nsdebuglog/i, r => _tsToMs(r.ts));
+  if (nsLast) {
+    const gapUtc  = Math.abs(lastMs(/npadebug/i, utcMs) - nsLast);
+    const gapWall = Math.abs(lastMs(/npadebug/i, r => _tsToMs(r.ts)) - nsLast);
+    if (gapWall < gapUtc && gapWall <= 15 * 60 * 1000) return;
+  }
+  for (const [f, rows] of Object.entries(state.parsedLogs)) {
+    if (!/npadebug/i.test(f)) continue;
+    for (const r of rows) {
+      const ms = r.tzOffset && utcMs(r);
+      if (ms) { r.ts = new Date(ms).toISOString().replace('T', ' ').replace('Z', ''); r.tzOffset = ''; }
+    }
+  }
+}
+
+// Oldest and newest timestamp across every parsed log, whatever order the files loaded in.
+function computeLogTimeRange() {
+  let first = '', last = '';
+  for (const rows of Object.values(state.parsedLogs)) {
+    for (const r of rows) {
+      const t = normalizeTs(r.ts).slice(0, 19);
+      if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(t)) continue;
+      if (!first || t < first) first = t;
+      if (!last  || t > last)  last  = t;
+    }
+  }
+  const fmt = t => t.replace(/-/g, '/');
+  return first ? { first: fmt(first), last: fmt(last) } : null;
 }
 
 // Format 3: nsbwanclient / bwanclient — one JSON object per line
@@ -1768,6 +1816,9 @@ async function readFileBytes(file) {
   });
 }
 
+const RE_ROTATED_LOG = /(?:nsdebuglog|npadebuglog)\.\d+\.log(?:\.gz)?$/i;
+const _rotationIdx = name => parseInt(name.match(/\.(\d+)\.(?:log|txt)(?:\.gz)?$/i)?.[1] ?? '0', 10);
+
 const _isZipBytes  = ab => { const m = new Uint8Array(ab, 0, Math.min(4, ab.byteLength)); return m[0] === 0x50 && m[1] === 0x4B && (m[2] === 0x03 || m[2] === 0x05 || m[2] === 0x07); };
 const _isGzipBytes = ab => { const m = new Uint8Array(ab, 0, Math.min(2, ab.byteLength)); return m[0] === 0x1F && m[1] === 0x8B; };
 
@@ -1872,15 +1923,15 @@ async function loadZip(file, preRead) {
     const zip = await JSZip.loadAsync(rawData);
     const textFiles = BUNDLE_TEXT_FILES;
 
-    // Include the primary log + most recent rotated copy (.1.log only).
+    // Include the primary log + every rotated copy (.1.log, .2.log, … optionally gzipped).
     // Also include all BWAN client logs (plain + gzip-compressed rotated).
     const allNames = Object.keys(zip.files);
     const toLoad = allNames.filter(n => {
       const base = n.split('/').pop();
       return textFiles.includes(base)
-          || /(?:nsdebuglog|npadebuglog)\.1\.log$/.test(base)
+          || RE_ROTATED_LOG.test(base)
           || /^nsbwanclient-.+\.log(?:\.gz)?$/.test(base);
-    });
+    }).sort((a, b) => _rotationIdx(a) - _rotationIdx(b));   // current log first, then .1, .2, …
 
     for (const name of toLoad) {
       const base = name.split('/').pop();
@@ -1924,10 +1975,11 @@ async function loadZip(file, preRead) {
           'data/AccountData.json':     'epdlp_AccountData.json',
           'logs/epdlp.err.log':        'epdlp_err',          // no .log — skip parser
         };
-        const epdlpLogMap = {
-          'logs/epdlp_sys_log.txt':   'epdlp_sys_log.log',
-          'logs/epdlp_sys_log.1.txt': 'epdlp_sys_log.1.log',
-        };
+        const epdlpLogMap = { 'logs/epdlp_sys_log.txt': 'epdlp_sys_log.log' };
+        Object.keys(epdlpZip.files)
+          .filter(n => /^logs\/epdlp_sys_log\.\d+\.txt$/.test(n))
+          .sort((a, b) => _rotationIdx(a) - _rotationIdx(b))
+          .forEach(n => { epdlpLogMap[n] = `epdlp_sys_log.${_rotationIdx(n)}.log`; });
         for (const [src, dest] of Object.entries({ ...epdlpTextMap, ...epdlpLogMap })) {
           if (epdlpZip.files[src]) {
             try {
@@ -2006,13 +2058,8 @@ function processFiles() {
     for (const f of logFiles) {
       state.parsedLogs[f] = parseLogs(f, state.files[f]);
     }
-    // Compute log time range (first/last timestamp across all parsed logs)
-    {
-      const tsPat = /^(\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2})/;
-      const allTs = Object.values(state.parsedLogs).flat()
-        .map(r => r.raw?.match(tsPat)?.[1]).filter(Boolean);
-      state.logTimeRange = allTs.length ? { first: allTs[0], last: allTs[allTs.length - 1] } : null;
-    }
+    alignNpaTimestamps();
+    state.logTimeRange = computeLogTimeRange();
 
     // Parse sysinfo
     if (state.files['SystemInfo.log']) {
@@ -2223,7 +2270,8 @@ function processFiles() {
       const RE_ING = /PolicyWorker\s+\d+:\s+evaluating\s+event\s+(\{.*\})\s*$/;
       const RE_ED  = /PolicyWorker\s+\d+:\s+evaluated\s+event\s+([0-9a-f-]+)\s+with\s+result\s+"(\w+)"\s+with\s+action\s+"(\w+)"(?:\s+for\s+rule\s+"([^"]+)"|\s+and\s+no\s+rules\s+matched)/i;
       const FALLBACKS = new Set(['Offline fallback', 'Error fallback', 'Max file size fallback']);
-      const logSrcs = ['epdlp_sys_log.log','epdlp_sys_log.1.log','epdlp_sys_log.2.log','epdlp_sys_log.3.log'].filter(f => state.files[f]);
+      const logSrcs = Object.keys(state.files).filter(f => /^epdlp_sys_log(?:\.\d+)?\.log$/.test(f))
+        .sort((a, b) => _rotationIdx(a) - _rotationIdx(b));
       if (logSrcs.length) {
         const evtMap = new Map();
         const evts = [];
@@ -2516,7 +2564,7 @@ function renderDashboard() {
         </tr></thead>
         <tbody>
           ${fileStats.map(f => `
-            <tr style="cursor:pointer" onclick="openLogFile('${f.file}')">
+            <tr style="cursor:pointer" data-arg="${esc(f.file)}" onclick="openLogFile(this.dataset.arg)">
               <td style="color:var(--primary)">${esc(f.file)}</td>
               <td>${f.total.toLocaleString()}</td>
               <td>${f.errors > 0 ? `<span class="count-pill">${f.errors}</span>` : '<span style="color:var(--muted)">0</span>'}</td>
@@ -8658,6 +8706,9 @@ const TL_SEV = {
 };
 
 // Each pattern: { id, cat, sev, label, test(row), detail?(row)→string|null }
+// "disconnected" contains "connected", so the *-up patterns use a lookbehind, and lines
+// reporting a failed connection must not count as a successful one.
+const TL_CONN_FAILED = /\b(?:not|never|unable|unsuccessful\w*|fail(?:ed|ure|s|ing)?|cannot|couldn'?t|could not)\b[^.;]{0,40}(?<!dis)connect|(?<!dis)connect\w*[^.;]{0,20}\bfail/i;
 const TL_PATTERNS = [
   // Client lifecycle
   { id:'svc-start',       cat:'client',  sev:'good', label:'Service started',
@@ -8669,14 +8720,14 @@ const TL_PATTERNS = [
   { id:'admin-enable',    cat:'client',  sev:'good', label:'Re-enabled',
     test: r => /clientStatusV2['":\s]+1|Admin.*Enabl|client.*re.?enabl/i.test(r.msg) },
   { id:'failclose-on',    cat:'client',  sev:'bad',  label:'FailClose on',
-    test: r => /FailClose.*activat|fail.close.*activat|FailClose.*enabl/i.test(r.msg) },
+    test: r => /FailClose.*(?<!de)activat|fail.close.*(?<!de)activat|FailClose.*enabl/i.test(r.msg) },
   { id:'failclose-off',   cat:'client',  sev:'good', label:'FailClose off',
     test: r => /FailClose.*deactivat|fail.close.*deactivat|FailClose.*disabl/i.test(r.msg) },
   { id:'captive',         cat:'client',  sev:'warn', label:'Captive portal',
     test: r => /captive.*portal.*detect|CaptivePortal.*true|captive.*portal.*active/i.test(r.msg) },
   // SWG tunnel
   { id:'tunnel-up',       cat:'tunnel',  sev:'good', label:'Connected',
-    test: r => /tunnel.*connection.*established|connected to.*gateway|nscon.*connect(?:ed)?|Tunnel.*UP/i.test(r.msg),
+    test: r => /tunnel.*(?<!dis)connection.*established|(?<!dis)connected to.*gateway|nscon.*(?<!dis)connect(?:ed)?|Tunnel.*\bUP\b/i.test(r.msg) && !TL_CONN_FAILED.test(r.msg),
     detail: r => { const m = r.msg.match(/(\d{1,3}(?:\.\d{1,3}){3})/); return m ? m[1] : null; } },
   { id:'tunnel-down',     cat:'tunnel',  sev:'bad',  label:'Disconnected',
     test: r => /tunnel.*disconnect(?:ed)?|NSTUNNEL_DISCONNECT|nscon.*disconnect/i.test(r.msg),
@@ -8691,11 +8742,11 @@ const TL_PATTERNS = [
     detail: r => { const m = r.msg.match(/([A-Z]{2,6}[0-9]{2})/); return m ? m[1] : null; } },
   // NPA
   { id:'npa-up',          cat:'npa',     sev:'good', label:'Connected',
-    test: r => /NPA Tunnel is connected|NPA.*tunnel.*up|NPA.*tunnel.*established/i.test(r.msg) },
+    test: r => /NPA Tunnel is connected|NPA.*tunnel.*\bup\b|NPA.*tunnel.*established/i.test(r.msg) && !TL_CONN_FAILED.test(r.msg) },
   { id:'npa-down',        cat:'npa',     sev:'bad',  label:'Disconnected',
     test: r => /NPA Tunnel is disconnected|NPA.*tunnel.*down|NPA.*tunnel.*disconnect/i.test(r.msg) },
   { id:'prelogon-up',     cat:'npa',     sev:'good', label:'Pre-logon up',
-    test: r => /prelogon.*tunnel.*connect|pre.logon.*established/i.test(r.msg) },
+    test: r => /prelogon.*tunnel.*(?<!dis)connect|pre.logon.*established/i.test(r.msg) && !TL_CONN_FAILED.test(r.msg) },
   { id:'prelogon-down',   cat:'npa',     sev:'warn', label:'Pre-logon down',
     test: r => /prelogon.*tunnel.*disconnect|pre.logon.*disconnect/i.test(r.msg) },
   // Network / location
@@ -8707,7 +8758,7 @@ const TL_PATTERNS = [
     test: r => /network.*interface.*change|IP.*address.*change|default.*gateway.*change/i.test(r.msg) },
   // SD-WAN
   { id:'bwan-up',         cat:'bwan',    sev:'good', label:'Connected',
-    test: r => /[Bb][Ww][Aa][Nn].*connect|BWanSvc.*connect|bwanclient.*connect/i.test(r.msg),
+    test: r => /bwan.*(?<!dis)connect/i.test(r.msg) && !TL_CONN_FAILED.test(r.msg),
     detail: r => { const m = r.msg.match(/hub[:\s"]+([^\s",\n]{4,})/i); return m ? m[1] : null; } },
   { id:'bwan-down',       cat:'bwan',    sev:'bad',  label:'Disconnected',
     test: r => /[Bb][Ww][Aa][Nn].*disconnect|BWanSvc.*disconnect|BWAN.*tunnel.*down/i.test(r.msg) },
@@ -8720,7 +8771,7 @@ const TL_PATTERNS = [
     test: r => /steering.*config.*appli|steering.*config.*update|new.*steering.*config/i.test(r.msg) },
   // Device posture / classification (surfaces in Client lane)
   { id:'posture-pass',    cat:'client',  sev:'good', label:'Posture passed',
-    test: r => /device.class(?:ification)?.*(?:pass|success|valid)\b|posture.*(?:pass|success)\b|device.*cert.*valid\b/i.test(r.msg) },
+    test: r => /device.class(?:ification)?.*(?:pass|success|\bvalid)\b|posture.*(?:pass|success)\b|device.*cert.*\bvalid\b/i.test(r.msg) },
   { id:'posture-fail',    cat:'client',  sev:'bad',  label:'Posture failed',
     test: r => /device.class(?:ification)?.*(?:fail|invalid)\b|posture.*fail\b|device.*cert.*(?:invalid|expir|not.found)|certificate.*posture.*fail/i.test(r.msg) },
   { id:'posture-check',   cat:'client',  sev:'muted',label:'Posture check',
@@ -8924,7 +8975,7 @@ function renderTimeline() {
       const tx = (c.x - c.cW/2 + CH_PAD).toFixed(1);
       lanesClipSvg += `<g style="cursor:pointer" onmouseover="tlTipShow(event,${c.i})" onmouseout="tlTipHide()" onclick="tlTipPin(event,${c.i})">
         <rect x="${rx}" y="${ry}" width="${c.cW.toFixed(1)}" height="${CHIP_H}" rx="${CHIP_R}" fill="${fill}1e" stroke="${fill}" stroke-width="1.3" opacity="${op}"/>
-        <text x="${tx}" y="${(cy+4).toFixed(1)}" font-size="11" fill="${dimmed?'var(--muted)':fill}" opacity="${op}">${icon} ${c.lbl}</text>
+        <text x="${tx}" y="${(cy+4).toFixed(1)}" font-size="11" fill="${dimmed?'var(--muted)':fill}" opacity="${op}">${icon} ${esc(c.lbl)}</text>
       </g>`;
     });
   });
@@ -9132,7 +9183,7 @@ function _tlRenderTip(cx, cy, idx) {
     return `<div style="display:flex;align-items:baseline;gap:6px;padding:3px 5px;border-radius:4px;${isCurr?`background:${ef}18;`:''}">
       <span style="font-size:10px;flex-shrink:0">${SEV_ICON[e.sev]||'⚪'}</span>
       <span style="font-family:var(--font-mono,monospace);font-size:9.5px;color:var(--muted);white-space:nowrap;flex-shrink:0">${fmtTime(e.ms)}</span>
-      <span style="font-size:10.5px;color:${isCurr?ef:'var(--text)'};font-weight:${isCurr?600:400}">${e.label}${e.detail?`<span style="font-weight:400;color:var(--muted);margin-left:4px">${e.detail}</span>`:''}</span>
+      <span style="font-size:10.5px;color:${isCurr?ef:'var(--text)'};font-weight:${isCurr?600:400}">${esc(e.label)}${e.detail?`<span style="font-weight:400;color:var(--muted);margin-left:4px">${esc(e.detail)}</span>`:''}</span>
     </div>`;
   }).join('');
 
@@ -9145,7 +9196,7 @@ function _tlRenderTip(cx, cy, idx) {
       <span style="font-size:20px;line-height:1;flex-shrink:0;margin-top:1px">${icon}</span>
       <div>
         <div style="font-size:13px;font-weight:600;color:${fill};line-height:1.2">${ev.label}</div>
-        ${ev.detail ? `<div style="font-size:11px;color:var(--muted);margin-top:2px;line-height:1.3">${ev.detail}</div>` : ''}
+        ${ev.detail ? `<div style="font-size:11px;color:var(--muted);margin-top:2px;line-height:1.3">${esc(ev.detail)}</div>` : ''}
         <div style="display:flex;align-items:baseline;gap:8px;margin-top:5px">
           <span style="font-family:var(--font-mono,monospace);font-size:11.5px;color:var(--muted)">${fmtTime(ev.ms)}</span>
           <span style="font-family:var(--font-mono,monospace);font-size:10px;color:${cat.color};opacity:0.75">${fmtRel(ev.ms)}</span>
@@ -9550,8 +9601,8 @@ function renderConfigFiles() {
     for (const f of extras) {
       total++;
       if (!first) first = f;
-      html += `<div class="cf-file-item" data-filename="${f}" onclick="cfSelectFile('${f}')">
-        <span class="cf-fname">${f}</span>
+      html += `<div class="cf-file-item" data-filename="${esc(f)}" onclick="cfSelectFile(this.dataset.filename)">
+        <span class="cf-fname">${esc(f)}</span>
         <span class="cf-fsize">${cfFmtSize(state.files[f].length)}</span>
       </div>`;
     }
@@ -9943,7 +9994,7 @@ function renderPcapTab() {
   document.getElementById('pcap-main').style.display = 'flex';
 
   list.innerHTML = files.map(f =>
-    `<div class="pcap-file-item${pcapState.current===f?' active':''}" onclick="pcapLoad('${f}')">
+    `<div class="pcap-file-item${pcapState.current===f?' active':''}" data-arg="${esc(f)}" onclick="pcapLoad(this.dataset.arg)">
        <span class="pcap-fname">${cfEsc(f)}</span>
        <span class="pcap-fsize">${cfFmtSize(state.pcaps[f].byteLength)}</span>
      </div>`
@@ -10181,31 +10232,11 @@ function clearData() {
 // ─── Export Report ────────────────────────────────────────────────────────────
 function exportReport() {
   const s = state.sysinfo;
-  const H = t => t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const H = t => String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
   // ── Collect findings ──────────────────────────────────────────────────────
-  const allLogs = Object.values(state.parsedLogs).flat();
-  const detected = [];
-  for (const pattern of ISSUE_PATTERNS) {
-    if (pattern.matchConfig) {
-      try { if (pattern.matchConfig(state.config)) detected.push({ ...pattern, count:1, detail:null, examples:[] }); } catch {}
-      continue;
-    }
-    if (pattern.matchState) {
-      try {
-        const r = pattern.matchState(state);
-        if (r) detected.push({ ...pattern, count:1, detail: typeof r === 'string' ? r : null, examples:[] });
-      } catch {}
-      continue;
-    }
-    const matches = allLogs.filter(r => { try { return pattern.match(r); } catch { return false; } });
-    if (matches.length) {
-      const detail = pattern.summarize ? pattern.summarize(matches) : null;
-      detected.push({ ...pattern, count: matches.length, detail, examples: matches.slice(0,2).map(r => r.raw) });
-    }
-  }
-  const sevOrder = { high: 0, medium: 1, warning: 2, low: 3, info: 4 };
-  detected.sort((a,b) => (sevOrder[a.severity]??5) - (sevOrder[b.severity]??5));
+  // Same engine as the Findings tab: patterns + GTF checks + app conflicts.
+  const detected = detectFindings().map(d => ({ ...d, examples: (d.examples || []).slice(0, 2).map(e => e.raw) }));
 
   // ── Log time range ────────────────────────────────────────────────────────
   const ltr = state.logTimeRange;
@@ -10213,7 +10244,7 @@ function exportReport() {
   const logRange = ltr ? `${fmtTs(ltr.first)} → ${fmtTs(ltr.last)} UTC` : '';
 
   // ── Case summary paragraph ────────────────────────────────────────────────
-  const hostname = s['Hostname'] || 'unknown host';
+  const hostname = s['Hostname'] || s['Host Name'] || 'unknown host';
   const os = [s['OS Name'], s['OS Version']].filter(Boolean).join(' ');
   const user = s['User Email'] || state.identity?.email || '';
   const clientVer = s['NS Client Version'] || '';
@@ -10291,7 +10322,7 @@ function exportReport() {
 
   // ── Device section ────────────────────────────────────────────────────────
   const devRows = [
-    ['Hostname', s['Hostname']], ['OS', [s['OS Name'],s['OS Version']].filter(Boolean).join(' ')],
+    ['Hostname', s['Hostname'] || s['Host Name']], ['OS', [s['OS Name'],s['OS Version']].filter(Boolean).join(' ')],
     ['Model', s['System Model'] || s['Device Model']], ['Processor', s['Processor']],
     ['Memory', s['Total Physical Memory']], ['Serial Number', s['Serial Number']],
     ['Boot Time', s['System Boot Time']], ['Time Zone', s['Time Zone']], ['Domain', s['Domain']],
@@ -10555,7 +10586,7 @@ function exportReport() {
   const blob = new Blob([html], { type: 'text/html' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  const safeHost = (s['Hostname'] || 'unknown').replace(/[^a-zA-Z0-9_.-]/g, '_');
+  const safeHost = (s['Hostname'] || s['Host Name'] || 'unknown').replace(/[^a-zA-Z0-9_.-]/g, '_');
   const ts = new Date().toISOString().slice(0,10);
   a.download = `netskope-diag-${safeHost}-${ts}.html`;
   document.body.appendChild(a);
@@ -10820,7 +10851,7 @@ function renderTraffic() {
             ? `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px">
                 No tunnel/bypass events found — make sure nsdebuglog.log is loaded</td></tr>`
             : procList.map(p => `
-              <tr onclick="toggleProcDetail(this,'${esc(p.name)}')" style="cursor:pointer" title="Click to expand details">
+              <tr data-arg="${esc(p.name)}" onclick="toggleProcDetail(this,this.dataset.arg)" style="cursor:pointer" title="Click to expand details">
                 <td style="font-family:monospace;font-weight:500">${esc(p.name)}</td>
                 <td><span style="color:var(--primary)">${p.steered.toLocaleString()}</span></td>
                 <td><span style="color:${p.bypassed>0?'var(--warning)':'var(--muted)'}">${p.bypassed.toLocaleString()}</span></td>
@@ -10846,7 +10877,7 @@ function renderTraffic() {
         <thead><tr><th>Host / IP</th><th>Steered</th><th>Bypassed</th><th>Processes</th></tr></thead>
         <tbody>
           ${hostList.map(h => `
-            <tr onclick="toggleProcDetail(this,'${esc(h.host)}')" style="cursor:pointer" title="Click to expand details">
+            <tr data-arg="${esc(h.host)}" onclick="toggleProcDetail(this,this.dataset.arg)" style="cursor:pointer" title="Click to expand details">
               <td style="color:var(--primary);font-family:monospace">${esc(h.host)}</td>
               <td><span style="color:var(--primary)">${h.steered.toLocaleString()}</span></td>
               <td><span style="color:${h.bypassed>0?'var(--warning)':'var(--muted)'}">${h.bypassed.toLocaleString()}</span></td>
@@ -11851,7 +11882,7 @@ function renderGSLB() {
         </tr></thead>
         <tbody>
           ${popList.map((p, i) => `
-            <tr onclick="toggleGSLBDetail(this,'${esc(p.name)}')" style="cursor:pointer" title="Click to expand">
+            <tr data-arg="${esc(p.name)}" onclick="toggleGSLBDetail(this,this.dataset.arg)" style="cursor:pointer" title="Click to expand">
               <td style="color:var(--muted);font-size:11px">${i+1}</td>
               <td style="font-weight:600;font-family:monospace">${esc(p.name)}</td>
               <td style="color:var(--muted);font-size:11px;font-family:monospace">${esc(p.ip)}</td>
@@ -11954,7 +11985,10 @@ function parseNPAData() {
   const normTs = ts => ts.slice(0,19).replace(/\//g, '-').replace(' ', 'T');
   const tsToDate = ts => { try { return new Date(normTs(ts)); } catch { return null; } };
 
-  for (const row of npaRows) {
+  // Rotated files load newest first; sessions must be paired in time order.
+  const npaChrono = npaRows.map(row => ({ row, t: normalizeTs(row.ts) }))
+    .sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : 0).map(x => x.row);
+  for (const row of npaChrono) {
     const msg = row.msg;
 
     // ── Connect ──────────────────────────────────────────────────────────────
@@ -13894,7 +13928,8 @@ function esc(str) {
     .replace(/&/g,'&amp;')
     .replace(/</g,'&lt;')
     .replace(/>/g,'&gt;')
-    .replace(/"/g,'&quot;');
+    .replace(/"/g,'&quot;')
+    .replace(/'/g,'&#39;');
 }
 function escRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
