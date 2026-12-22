@@ -61,6 +61,8 @@ A pinned header that persists across all tabs, showing the most important contex
 ### Export
 Generate a self-contained HTML diagnostic report from any loaded log bundle — includes Case Summary, all findings with severity, device info, enrollment state, network interfaces, EPDLP/SD-WAN/DEM sections, and the log file inventory.
 
+Tick **🕶 Anonymize exports** to replace identifying data with aliases in both HTML reports and in findings copied to a case: users (`usuario-1`), devices (`equipo-1`), IPs (`ip-privada-1`, `ip-publica-1`), tenant (`tenant-1`), and also domains, MACs, serial numbers, private apps and internal hosts. The same value gets the same alias in every export of a loaded bundle. Public site names, process names and log wording are kept, so review the report before sharing it. With a loose log (no ZIP) there are no config files to learn the device and user names from, so detection relies on patterns alone and needs a closer look.
+
 ---
 
 ## Repository Structure

@@ -1048,7 +1048,12 @@ body {
       <input type="checkbox" id="beta-toggle" onchange="toggleBetaTabs(this.checked)">
       🧪 Beta
     </label>
-    <button class="upload-btn secondary" id="btn-export" style="display:none" onclick="exportReport()" title="Download plain-text analysis report">📄 Export Report</button>
+    <button class="upload-btn secondary" id="btn-export" style="display:none" onclick="exportReport()" title="Download the full analysis as a self-contained HTML report">📄 Export Report</button>
+    <label id="anon-export" style="display:none;font-size:11px;color:var(--muted);align-items:center;gap:6px;cursor:pointer"
+           title="Replace user, device, IP and tenant data with aliases (usuario-1, equipo-1…) in exported reports and copied findings">
+      <input type="checkbox" class="anon-toggle" onchange="setAnonymize(this.checked)">
+      🕶 Anonymize exports
+    </label>
     <button class="upload-btn secondary" id="btn-clear" style="display:none" onclick="clearData()">Clear</button>
     <button class="upload-btn" onclick="document.getElementById('file-input').click()" title="Open a diagnostic ZIP, or one or more loose log files (e.g. nsdebuglog.log)">📂 Open ZIP / Log</button>
     <input type="file" id="file-input" accept=".zip,.log,.txt,.gz,.pcap,.pcapng" multiple style="display:none">
@@ -1380,7 +1385,7 @@ body {
 
 <script>
 // ─── Version ─────────────────────────────────────────────────────────────────
-const TOOL_VERSION = '1.33.1';
+const TOOL_VERSION = '1.34.0';
 
 // Parse Netskope R-release tag from version string.
 // The build number / 20 drifts from the real release number (e.g. '143.0.0.2855' gives 142),
@@ -1426,6 +1431,7 @@ const state = {
   parsedLogs: {},     // filename -> [{ts, level, pid, tid, source, component, msg, raw}]
   currentFile: null,
   filteredRows: [],
+  anonymize: false,         // exports replace identifying data with aliases
   logSortDesc:      true,   // true = newest first (default)
   npaSortDesc:      true,   // NPA session history sort order
   globalLogIndex:   null,   // merged time-sorted rows across all files (built lazily)
@@ -2010,6 +2016,7 @@ async function loadZip(file, preRead) {
 
 function processFiles() {
   showLoading('Parsing logs…');
+  _anonymizer = null;
   // Reset all derived state so a second file load starts clean
   state.parsedLogs = {};
   state.currentFile = null;
@@ -2395,6 +2402,7 @@ function renderAll() {
   document.getElementById('tabs').style.display = 'flex';
   document.getElementById('btn-clear').style.display = 'inline-flex';
   document.getElementById('btn-export').style.display = 'inline-flex';
+  document.getElementById('anon-export').style.display = 'inline-flex';
 
   renderFindings();
   renderDeviceBar();
@@ -3104,7 +3112,7 @@ const ISSUE_PATTERNS = [
         r.msg.includes('failed to parse policy') ||
         r.msg.includes('policy parse error')
       );
-      return hits.length ? `${hits.length} policy parse error(s) — EPDLP loaded a corrupt or incompatible policy and is not enforcing DLP rules. First error: "${hits[0].msg.slice(0,120)}"` : false;
+      return hits.length ? `${hits.length} policy parse error(s) — EPDLP loaded a corrupt or incompatible policy and is not enforcing DLP rules. First error: "${clipWords(hits[0].msg, 120)}"` : false;
     },
     desc: 'The EPDLP policy file failed JSON validation or rule-level parsing. When this occurs, EPDLP cannot enforce any rules and falls back to the configured error-fallback action (block or allow). This typically results from a truncated policy download, schema mismatch after an upgrade, or storage corruption.',
     recommend: 'Force a policy re-download by clearing the policy cache directory (policy/<fingerprint>/) and restarting the EPDLP service. If the issue persists after re-download, open a case with Netskope support and attach the epdlp-diagnostics.zip.',
@@ -4173,7 +4181,7 @@ const ISSUE_PATTERNS = [
         .flatMap(([, r]) => r);
       const hits = rows.filter(r => /invalid credentials|ERROR_INVALID_TOKEN/i.test(r.msg));
       if (!hits.length) return false;
-      return `BWAN authentication failure: ${hits.length} "Invalid Credentials" / "ERROR_INVALID_TOKEN" event(s) — refresh token failed during activation. First: "${hits[0].msg.slice(0, 100)}"`;
+      return `BWAN authentication failure: ${hits.length} "Invalid Credentials" / "ERROR_INVALID_TOKEN" event(s) — refresh token failed during activation. First: "${clipWords(hits[0].msg, 100)}"`;
     },
     desc: 'BWAN reported invalid credentials or an invalid token during activation or config refresh — the #1 BWAN field escalation. The device cannot complete enrollment or maintain an authenticated session with the BWAN management plane, so no tunnel can be established.',
     recommend: 'Re-authenticate the BWAN client: in the NS Client tray, sign out and sign back in. If the issue persists, delete the BWAN activation database (C:\\ProgramData\\Netskope\\bwan on Windows) and remove the device from the BWAN portal, then restart the NS Client to trigger fresh enrollment. Verify the IDP token has not expired and that the user account is licensed for BWAN.',
@@ -4347,7 +4355,7 @@ const ISSUE_PATTERNS = [
         .flatMap(([, r]) => r);
       const hits = rows.filter(r => /user certificate unavailable|certificate.*unavailable|cert.*expired|cert.*invalid|cert.*parse.*fail|fail.*cert.*parse/i.test(r.msg));
       if (!hits.length) return false;
-      return `${hits.length} certificate error(s): "${hits[0].msg.slice(0, 120)}"`;
+      return `${hits.length} certificate error(s): "${clipWords(hits[0].msg, 120)}"`;
     },
     desc: 'The BWAN client cannot access a valid user certificate. This was the root cause of the Natixis escalation involving a 9-year-old expired certificate in the Windows certificate store. Without a valid cert, BWAN cannot complete mutual TLS authentication and no tunnel can be established.',
     recommend: 'Check the Windows certificate store (certmgr.msc) for the user certificate used by BWAN. Verify it is not expired or revoked. Re-issue the certificate from the CA if needed. For Natixis-pattern issues with very old certs, review the BWAN certificate selection policy to filter expired certs.',
@@ -5527,6 +5535,285 @@ function buildBundleHealth() {
 }
 
 // ── Export Report ─────────────────────────────────────────────────────────────
+// ─── Anonymized exports ───────────────────────────────────────────────────────
+// Replaces data that identifies the customer with aliases (usuario-1, equipo-1, ip-privada-1…).
+// One anonymizer is kept per bundle, so a value has the same alias in every export.
+// Two sources of truth work together:
+//   • known values: user, device, tenant, domains… taken from the parsed bundle and the logs
+//   • patterns: anything shaped like an email, IP, MAC, user folder, tenant host, GUID, SID…
+let _anonymizer = null;   // reset when a bundle is loaded or cleared
+
+// Words that identify nobody. Never aliased, or they would garble the report's own text.
+const ANON_GENERIC = new Set(('admin administrator administrador user users usuario usuarios guest owner root system local localhost ' +
+  'localdomain default public shared unknown none null undefined true false test client device host hostname computer desktop laptop ' +
+  'windows macos linux apple microsoft netskope goskope service network tunnel gateway tenant equipo dominio workgroup corp ' +
+  'company home domain internal intranet mail email login web cloud office n/a').split(' '));
+const ANON_PUBLIC_MAIL = /^(?:gmail|googlemail|outlook|hotmail|live|msn|yahoo|icloud|me|aol|gmx|proton|protonmail)\.[a-z.]+$/i;
+const ANON_VENDOR_DOMAIN = /(?:^|\.)(?:goskope|netskope|boomskope|infiot)\.(?:com|net)$/i;
+const ANON_INTERNAL_TLD  = /\.(?:local|lan|corp|internal|intranet|ad|home|localdomain|domain)$/i;
+const ANON_SHARED_FOLDERS = new Set(['public', 'default', 'default user', 'all users', 'shared']);
+const ANON_ALIAS = /(?<![A-Za-z0-9])(?:usuario|equipo|tenant|dominio|organizacion|serie|id|sid|mac|bundle|config|politica|sonda|ip-privada|ip-publica|app-privada|host-privado|host-interno)-\d+(?![A-Za-z0-9])/g;
+const ANON_EMAIL = /[A-Za-z0-9._%+\-]+(?:@|%40)[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+/g;
+const ANON_FOLDER = /([\\/](?:Users|home|Documents and Settings)[\\/]+)([^\\/:*?"'<>|,;\r\n]+)/gi;
+// Netskope service labels and PoP names (iad2, us-stl1) that say nothing about the customer
+const ANON_NS_LABEL = /^(?:events|gateway|nsgateway|gslb|npa|epdlp|addon|achecker|sfchecker|api|www|download|prelogon|[a-z]{2}|(?:[a-z]{2}-)?[a-z]{3}\d{1,2})$/i;
+const ANON_NS_PREFIX = /^((?:mp-|dp-)?(?:nsgateway|gateway|addon|achecker|sfchecker|download|api)-)(.+)$/i;
+
+function buildAnonymizer() {
+  const aliases = [];            // final alias text, addressed by a private-use character while replacing
+  const kinds   = [];
+  const byKey   = new Map();     // "kind:value" → alias index
+  const counts  = {};
+  const terms   = new Map();     // known value (lowercase) → { v, mark, exact }
+  const domains = new Map();     // customer domain → mark
+  const tenants = new Set();
+  const PUA = 0xF0000;
+  const mark = i => String.fromCodePoint(PUA + i);
+
+  // Alias for a value of a given kind, created on first use
+  const alias = (kind, value) => {
+    const k = kind + ':' + String(value).toLowerCase();
+    if (!byKey.has(k)) {
+      counts[kind] = (counts[kind] || 0) + 1;
+      byKey.set(k, aliases.length);
+      aliases.push(`${kind}-${counts[kind]}`);
+      kinds.push(kind);
+    }
+    return mark(byKey.get(k));
+  };
+
+  const isGeneric = v => ANON_GENERIC.has(v.toLowerCase());
+  // exact: only replace where it is the whole text (names that may be ordinary words)
+  const know = (value, m, exact = false) => {
+    const v = String(value ?? '').trim();
+    if (v.length < 2 || isGeneric(v) || terms.has(v.toLowerCase())) return;
+    terms.set(v.toLowerCase(), { v, mark: m, exact: exact || (/^\d+$/.test(v) && v.length < 5) });
+  };
+
+  const knowDomain = d => {
+    d = String(d || '').trim().toLowerCase().replace(/\.$/, '');
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d) || /^[\d.]+$/.test(d)) return;
+    if (domains.has(d) || ANON_PUBLIC_MAIL.test(d) || ANON_VENDOR_DOMAIN.test(d)) return;
+    const m = alias('dominio', d);
+    domains.set(d, m);
+    // "acme" from mail.acme.co.uk: also shows up alone in config names, NetBIOS names…
+    const labels = d.split('.').slice(0, -1).filter(l => l.length >= 4);
+    if (labels.length) know(labels[labels.length - 1], m);
+  };
+
+  const knowUser = (value, m) => {
+    let v = String(value ?? '').trim();
+    if (!v) return;
+    const slash = v.match(/^([^\\]+)\\+([^\\]+)$/);
+    if (slash) { know(slash[1], alias('dominio', slash[1])); v = slash[2]; }
+    const at = v.indexOf('@');
+    if (at > 0 && RE_PRELOGON.test(v)) { knowTenant(v.slice(0, at)); return; }
+    const local = at > 0 ? v.slice(0, at) : v;
+    if (isGeneric(local) && at <= 0) return;
+    const known = terms.get(local.toLowerCase());
+    m = m || (known && kinds[known.mark.codePointAt(0) - PUA] === 'usuario' ? known.mark : alias('usuario', local));
+    if (at > 0) { byKey.set('email:' + v.toLowerCase(), m.codePointAt(0) - PUA); knowDomain(v.slice(at + 1)); }
+    know(local, m);
+    return m;
+  };
+
+  const knowTenant = (value, m) => {
+    let v = String(value ?? '').trim().toLowerCase();
+    if (!v) return m;
+    if (ANON_VENDOR_DOMAIN.test(v)) { v = v.split('.')[0]; const p = v.match(ANON_NS_PREFIX); if (p) v = p[2]; }
+    else if (v.includes('.')) knowDomain(v);
+    m = m || alias('tenant', v);
+    tenants.add(v);
+    know(v, m);
+    return m;
+  };
+
+  // ── Known values from the parsed bundle ──
+  const s = state.sysinfo || {};
+  if (state.zipFilename) terms.set(state.zipFilename.toLowerCase(), { v: state.zipFilename, mark: alias('bundle', state.zipFilename) });
+  const tenant = knowTenant(s['Tenant Host']);
+  const ovl = state.infiotOverlay?.identity || {};
+  [s['Tenant ID'], s['Org Key'], ovl.tenantID].forEach(v => { if (v) know(v, tenant || alias('tenant', v)); });
+
+  const id = state.identity || {};
+  const main = [id.email, id.upn, s['User Email'], s['UPN'], id.username].find(v => v && !RE_PRELOGON.test(v));
+  const me = knowUser(main);
+  [id.email, id.upn, s['User Email'], s['UPN'], id.username].forEach(v => { if (v && !RE_PRELOGON.test(v)) knowUser(v, me); });
+  [state.npa?.user, state.epdlp?.user, s['Pre-Auth User'], s['Registered Owner']].forEach(v => knowUser(v));
+
+  const knowHost = v => {
+    v = String(v ?? '').trim().replace(/^\\+/, '');
+    if (!v || isGeneric(v)) return;
+    const short = v.split('.')[0];
+    know(short, alias('equipo', short));
+    if (v.includes('.')) knowDomain(v.slice(short.length + 1));
+  };
+  [s['Hostname'], s['Host Name'], ovl.hostname, s['Logon Server']].forEach(knowHost);
+  knowDomain(s['Domain']); knowDomain(id.domain);
+  if (s['Registered Org']) know(s['Registered Org'], alias('organizacion', s['Registered Org']));
+  if (s['Serial Number'])  know(s['Serial Number'], alias('serie', s['Serial Number']));
+  const siteId = ovl.siteid || state.bwan?.siteid;
+  if (siteId) know(siteId, alias('id', siteId));
+  if (state.epdlp?.deviceId) know(state.epdlp.deviceId, alias('id', state.epdlp.deviceId));
+
+  // ── Known values from the logs ──
+  const RE_USER_KV = /"?\b(?:user_?name|user_?email|upn|logon_?user)\b"?\s*[:=]\s*"?([^\s",;{}()\[\]]{2,64})/gi;
+  const RE_HOST_KV = /"?\b(?:host_?name|computer_?name|device_?name)\b"?\s*[:=]\s*"?([\w-]{2,63})(?![\w.-])/gi;
+  for (const [file, rows] of Object.entries(state.parsedLogs || {})) {
+    const isNpa = /npadebug/i.test(file);
+    let lastComp = null;
+    for (const r of rows) {
+      const raw = r.raw + (r.msg && r.msg.length > r.raw.length ? r.msg : '');   // continuation lines live in msg
+      if (isNpa && r.component !== lastComp) { lastComp = r.component; knowHost(lastComp); }
+      if (raw.includes('@') || raw.includes('%40')) for (const e of raw.match(ANON_EMAIL) || []) knowUser(e.replace(/%40/, '@'));
+      if (/[\\/](?:users|home|documents and settings)[\\/]/i.test(raw)) {
+        for (const m of raw.matchAll(ANON_FOLDER)) {
+          const next = raw[m.index + m[0].length];
+          if ((next === '\\' || next === '/') && !ANON_SHARED_FOLDERS.has(m[2].toLowerCase())) knowUser(m[2]);
+        }
+      }
+      if (raw.includes('Impersonated as user')) { const m = raw.match(RE_IMPERSONATE); if (m && m[1] !== 'SYSTEM') knowUser(m[1]); }
+      if (/user|upn/i.test(raw)) for (const m of raw.matchAll(RE_USER_KV)) knowUser(m[1]);
+      if (/name/i.test(raw))     for (const m of raw.matchAll(RE_HOST_KV)) knowHost(m[1]);
+    }
+  }
+  for (const h of Object.keys(state.traffic?.hosts || {})) {
+    if (!h.includes('.') && !h.includes(':')) know(h, alias('host-interno', h));   // single-label names are LAN machines
+  }
+  for (const a of state.npa?.privateApps || []) {
+    const name = (a.appName || '').replace(/^\[|\]$/g, '');
+    if (name && name !== '—')              { const m = alias('app-privada', name); know(name, m, name.length < 5); know(a.appName, m); }
+    if (a.policy && a.policy !== '—')      know(a.policy, alias('politica', a.policy), a.policy.length < 5);
+    if (/[a-z]/i.test(a.destHost || ''))   know(a.destHost, alias('host-privado', a.destHost), a.destHost.length < 5);
+  }
+  for (const v of [s['Steering Config'], s['Client Config']]) {
+    if (v && !/^default/i.test(v)) know(v, alias('config', v), v.length < 5);
+  }
+  const probe = state.dem?.networkProbe?.name;
+  if (probe) know(probe, alias('sonda', probe), probe.length < 5);
+
+  // ── Replacement ──
+  const list = [...terms.values()].filter(t => !t.exact).sort((a, b) => b.v.length - a.v.length);
+  const B = '(?<![A-Za-z0-9])', E = '(?![A-Za-z0-9])';
+  const alt = ts => ts.length ? new RegExp(`${B}(?:${ts.map(t => escRe(t.v)).join('|')})${E}`, 'gi') : null;
+  // Two-letter values are matched with their exact case: "it" must not hit every "IT"
+  const reTerms = alt(list.filter(t => t.v.length > 2));
+  const shortTs = list.filter(t => t.v.length === 2);
+  const reShort = shortTs.length ? new RegExp(`${B}(?:${shortTs.map(t => escRe(t.v)).join('|')})${E}`, 'g') : null;
+  const reFull  = state.zipFilename ? new RegExp(escRe(state.zipFilename), 'gi') : null;
+  const domList = [...domains.keys()].sort((a, b) => b.length - a.length);
+  const reDomain = domList.length
+    ? new RegExp(`(?<![A-Za-z0-9.\\-])((?:[A-Za-z0-9_\\-]+\\.)*)(${domList.map(escRe).join('|')})(?![A-Za-z0-9\\-]|\\.[A-Za-z0-9])`, 'gi') : null;
+  const termMark = v => terms.get(v.toLowerCase()).mark;
+  const version  = s['NS Client Version'] || '';
+
+  const ip4 = (m, offset, str) => {
+    if (m === version || /(?:\bv|version\W{0,3})$/i.test(str.slice(Math.max(0, offset - 12), offset))) return m;
+    if (/^(?:127\.|0\.0\.0\.0$|255\.)/.test(m)) return m;
+    const [a, b] = m.split('.').map(Number);
+    const priv = a === 10 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b < 128);
+    return alias(priv ? 'ip-privada' : 'ip-publica', m);
+  };
+  const ip6 = m => {
+    const addr = m.replace(/%.*$/, '');
+    if ((addr.match(/:/g) || []).length < 2 || !/[0-9a-f]/i.test(addr) || addr === '::1') return m;
+    try { new URL(`http://[${addr}]/`); } catch { return m; }
+    return alias(/^f[cde]/i.test(addr) ? 'ip-privada' : 'ip-publica', addr);
+  };
+  const nsHost = (m, labels, base) => labels.split('.').filter(Boolean).map(l => {
+    const known = terms.get(l.toLowerCase());
+    if (known) return known.mark;
+    if (!tenants.has(l.toLowerCase()) && ANON_NS_LABEL.test(l)) return l;
+    const p = l.match(ANON_NS_PREFIX);
+    if (!p) return alias('tenant', l);
+    if (ANON_NS_LABEL.test(p[2]) && !tenants.has(p[2].toLowerCase())) return l;
+    return p[1] + alias('tenant', p[2]);
+  }).join('.') + '.' + base;
+
+  const resolve = t => t.replace(/[\u{F0000}-\u{FFFFD}]/gu, c => aliases[c.codePointAt(0) - PUA] ?? c);
+
+  function text(input) {
+    let t = String(input ?? '');
+    if (!t.trim()) return t;
+    const whole = terms.get(t.trim().toLowerCase());
+    if (whole) return resolve(t.replace(t.trim(), () => whole.mark));
+    // Evidence lines are aliased before being shortened and then again with the whole report:
+    // keep the aliases already present
+    t = t.replace(ANON_ALIAS, m => { const i = aliases.indexOf(m); return i < 0 ? m : mark(i); });
+    if (reFull) t = t.replace(reFull, termMark);
+    t = t.replace(ANON_EMAIL, e => {
+      const v = e.replace(/%40/, '@').toLowerCase(), at = v.indexOf('@');
+      if (RE_PRELOGON.test(v)) return alias('tenant', v.slice(0, at)) + e.slice(e.search(/@|%40/));
+      if (byKey.has('email:' + v)) return mark(byKey.get('email:' + v));
+      return terms.get(v.slice(0, at))?.mark || alias('usuario', v);
+    });
+    t = t.replace(ANON_FOLDER, (m, dir, name) => {
+      const n = name.trimEnd();
+      if (/[\u{F0000}-\u{FFFFD}]/u.test(n) || ANON_SHARED_FOLDERS.has(n.toLowerCase()) || isGeneric(n)) return m;
+      return dir + (terms.get(n.toLowerCase())?.mark || alias('usuario', n)) + name.slice(n.length);
+    });
+    t = t.replace(/(?<![\w.<>*\-])((?:[a-z0-9_\-]+\.)+)((?:goskope|boomskope)\.com|infiot\.(?:com|net))(?![\w\-])/gi, nsHost);
+    if (reDomain) t = t.replace(reDomain, (m, sub, d) => {
+      const dm = domains.get(d.toLowerCase());
+      sub = sub.replace(/\.$/, '');
+      if (!sub) return dm;
+      return (terms.get(sub.toLowerCase())?.mark || alias('host-interno', sub + '.' + d)) + '.' + dm;
+    });
+    t = t.replace(/(?<![A-Za-z0-9.\-])(?:[A-Za-z0-9_\-]+\.)+[A-Za-z]+(?![A-Za-z0-9\-]|\.[A-Za-z0-9])/g, m => ANON_INTERNAL_TLD.test(m) ? alias('host-interno', m) : m);
+    t = t.replace(/(?<![A-Za-z0-9])(?:DESKTOP|LAPTOP)-[A-Z0-9]{3,}(?![A-Za-z0-9])/g, m => alias('equipo', m));   // Windows default names
+    t = t.replace(/\bS-1-5-21(?:-\d+)+/gi, m => alias('sid', m));
+    t = t.replace(/(?<![0-9a-f])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-f])|(?<![A-Za-z0-9])[0-9a-f]{32,}(?![A-Za-z0-9])/gi, m => alias('id', m));
+    t = t.replace(/(?<![0-9a-f:\-])[0-9a-f]{1,2}(?:([:\-])[0-9a-f]{1,2})(?:\1[0-9a-f]{1,2}){4}(?![0-9a-f:\-])/gi, m => alias('mac', m.replace(/-/g, ':')));
+    t = t.replace(/(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\d|\.\d)/g, ip4);
+    t = t.replace(/(?<![\w:.])[0-9a-f:]*:[0-9a-f:]*:[0-9a-f:]*(?:%\w+)?(?![\w:])/gi, ip6);
+    if (reTerms) t = t.replace(reTerms, termMark);
+    if (reShort) t = t.replace(reShort, termMark);
+    // ACME\<user>  →  dominio-1\usuario-1, and <domain>\someone → dominio-1\usuario-2
+    t = t.replace(/(?<![\w\\/:])([A-Za-z0-9][\w.\-]*)(\\{1,2})(?=([\u{F0000}-\u{FFFFD}]))/gu, (m, d, sl, u) =>
+      kinds[u.codePointAt(0) - PUA] === 'usuario' && !/^(?:users|home)$/i.test(d) ? alias('dominio', d) + sl : m);
+    t = t.replace(/([\u{F0000}-\u{FFFFD}])(\\{1,2})([A-Za-z0-9][\w.$\-]*)/gu, (m, d, sl, u) =>
+      kinds[d.codePointAt(0) - PUA] === 'dominio' && !isGeneric(u) ? d + sl + alias('usuario', u) : m);
+    return resolve(t);
+  }
+
+  // Rewrites the visible text and the text attributes of a finished report.
+  function html(source, note) {
+    const doc = new DOMParser().parseFromString(source, 'text/html');
+    const walker = doc.createTreeWalker(doc.documentElement, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const n = walker.currentNode;
+      if (!/^(?:STYLE|SCRIPT)$/.test(n.parentNode.nodeName)) n.nodeValue = text(n.nodeValue);
+    }
+    for (const el of doc.querySelectorAll('[title],[href],[alt]')) {
+      for (const a of ['title', 'href', 'alt']) if (el.hasAttribute(a)) el.setAttribute(a, text(el.getAttribute(a)));
+    }
+    if (note) {
+      const box = doc.createElement('div');
+      box.setAttribute('style', 'max-width:860px;margin:12px auto;padding:10px 14px;border:1px solid #8957e5;border-radius:6px;font-size:12px');
+      box.textContent = note;
+      doc.body.prepend(box);
+    }
+    return '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+  }
+
+  return { text, html };
+}
+
+const ANON_NOTE = '🕶 Anonymized report. User, device, IP, tenant and related identifiers were replaced with aliases ' +
+  '(usuario-1, equipo-1, ip-privada-1…); the same value always has the same alias. Public site and process names are kept. ' +
+  'Review the content before sharing it.';
+
+function setAnonymize(on) {
+  state.anonymize = on;
+  document.querySelectorAll('.anon-toggle').forEach(c => { c.checked = on; });
+}
+
+// The active anonymizer, or null when the option is off
+function activeAnonymizer() {
+  if (!state.anonymize) return null;
+  return _anonymizer || (_anonymizer = buildAnonymizer());
+}
+
 function renderExportCard(d) {
   const SEV_C = { high:'#f85149', medium:'#e3b341', warning:'#e8914e', low:'#8b949e', info:'#2f81f7' };
   const borderC = SEV_C[d.severity] || '#30363d';
@@ -5702,11 +5989,12 @@ function downloadReport() {
 </body>
 </html>`;
 
-  const blob = new Blob([html], { type: 'text/html' });
+  const anon = activeAnonymizer();
+  const blob = new Blob([anon ? anon.html(html, ANON_NOTE) : html], { type: 'text/html' });
   const url  = URL.createObjectURL(blob);
   const a    = document.createElement('a');
   a.href     = url;
-  a.download = `netskope-report-${hostname.replace(/[^a-z0-9]/gi,'-').toLowerCase()}-${now.toISOString().slice(0,10)}.html`;
+  a.download = `netskope-report-${(anon ? 'anonymized' : hostname).replace(/[^a-z0-9]/gi,'-').toLowerCase()}-${now.toISOString().slice(0,10)}.html`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -5777,6 +6065,10 @@ function renderFindings() {
         </div>
         <div style="flex:1"></div>
         <span id="findings-total-count" style="font-size:11px;color:var(--muted)">${detected.length} total</span>
+        <label style="font-size:11px;color:var(--muted);display:flex;align-items:center;gap:4px;cursor:pointer" title="Replace user, device, IP and tenant data with aliases in exported reports and copied findings">
+          <input type="checkbox" class="anon-toggle" ${state.anonymize ? 'checked' : ''} onchange="setAnonymize(this.checked)">
+          🕶 Anonymize
+        </label>
         <button onclick="downloadReport()" title="Download self-contained HTML report"
           style="font-size:11px;padding:3px 10px;border-radius:5px;cursor:pointer;background:var(--bg3);color:var(--muted);border:1px solid var(--border);display:inline-flex;align-items:center;gap:4px;transition:color .12s"
           onmouseover="this.style.color='var(--text)'" onmouseout="this.style.color='var(--muted)'">⬇ Report</button>
@@ -5914,6 +6206,7 @@ function toggleFindingExpand(id, btn) {
 function copyFindingToCase(id, btn) {
   const d = _detectedFindings.find(x => x.id === id);
   if (!d) return;
+  const anon = activeAnonymizer();
   const CATS = Object.fromEntries(Object.entries(CATEGORIES).map(([k,v]) => [k, v.label]));
   const catLabel = CATS[d.category] || d.category;
   const lines = [];
@@ -5931,10 +6224,10 @@ function copyFindingToCase(id, btn) {
     lines.push(`Evidence (${d.examples.length} line${d.examples.length > 1 ? 's' : ''}):`);
     d.examples.forEach(e => {
       const raw = typeof e === 'object' ? e.raw : e;
-      lines.push(`  ${raw.slice(0, 200)}`);
+      lines.push(`  ${(anon ? anon.text(raw) : raw).slice(0, 200)}`);
     });
   }
-  const text = lines.join('\n');
+  const text = lines.map(l => anon ? anon.text(l) : l).join('\n');
   navigator.clipboard?.writeText(text).then(() => {
     if (btn) { const orig = btn.textContent; btn.textContent = '✓ Copied!'; setTimeout(() => { btn.textContent = orig; }, 1500); }
   }).catch(() => {});
@@ -10181,6 +10474,8 @@ fileInput.addEventListener('change', () => {
 
 // ─── Clear ────────────────────────────────────────────────────────────────────
 function clearData() {
+  _anonymizer = null;
+  setAnonymize(false);
   Object.keys(state).forEach(k => {
     if (typeof state[k] === 'object' && state[k] !== null) {
       if (state[k] instanceof Set) state[k] = new Set(['error','warning','warn','info']);
@@ -10226,6 +10521,7 @@ function clearData() {
   document.getElementById('device-bar').style.display = 'none';
   document.getElementById('btn-clear').style.display = 'none';
   document.getElementById('btn-export').style.display = 'none';
+  document.getElementById('anon-export').style.display = 'none';
   document.getElementById('header-sub').textContent = 'Drop a Netskope diagnostic ZIP or a single nsdebuglog.log to begin';
 }
 
@@ -10234,9 +10530,11 @@ function exportReport() {
   const s = state.sysinfo;
   const H = t => String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
+  const anon = activeAnonymizer();   // aliases go in before any text is shortened
+
   // ── Collect findings ──────────────────────────────────────────────────────
   // Same engine as the Findings tab: patterns + GTF checks + app conflicts.
-  const detected = detectFindings().map(d => ({ ...d, examples: (d.examples || []).slice(0, 2).map(e => e.raw) }));
+  const detected = detectFindings().map(d => ({ ...d, examples: (d.examples || []).slice(0, 2).map(e => anon ? anon.text(e.raw) : e.raw) }));
 
   // ── Log time range ────────────────────────────────────────────────────────
   const ltr = state.logTimeRange;
@@ -10583,10 +10881,10 @@ function exportReport() {
 </body>
 </html>`;
 
-  const blob = new Blob([html], { type: 'text/html' });
+  const blob = new Blob([anon ? anon.html(html, ANON_NOTE) : html], { type: 'text/html' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  const safeHost = (s['Hostname'] || s['Host Name'] || 'unknown').replace(/[^a-zA-Z0-9_.-]/g, '_');
+  const safeHost = anon ? 'anonymized' : (s['Hostname'] || s['Host Name'] || 'unknown').replace(/[^a-zA-Z0-9_.-]/g, '_');
   const ts = new Date().toISOString().slice(0,10);
   a.download = `netskope-diag-${safeHost}-${ts}.html`;
   document.body.appendChild(a);
@@ -13930,6 +14228,10 @@ function esc(str) {
     .replace(/>/g,'&gt;')
     .replace(/"/g,'&quot;')
     .replace(/'/g,'&#39;');
+}
+// Shortens at a word boundary, so a name or address is never left half shown.
+function clipWords(s, n) {
+  return s.length <= n ? s : s.slice(0, n).replace(/\s+\S*$/, '') + '…';
 }
 function escRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
