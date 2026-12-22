@@ -5,9 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- Everything runs locally: this policy makes the browser refuse network requests from the page
      and blocks external scripts. Inline scripts are needed by the single-file design. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Netskope Client Log Analyzer</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22#0d1117%22/%3E%3Crect x=%222%22 y=%222%22 width=%2260%22 height=%2260%22 rx=%2212%22 fill=%22none%22 stroke=%22#2f81f7%22 stroke-width=%223%22/%3E%3Crect x=%2212%22 y=%2214%22 width=%2230%22 height=%225%22 rx=%222.5%22 fill=%22#8b949e%22/%3E%3Crect x=%2212%22 y=%2224%22 width=%2220%22 height=%225%22 rx=%222.5%22 fill=%22#f85149%22/%3E%3Crect x=%2212%22 y=%2234%22 width=%2214%22 height=%225%22 rx=%222.5%22 fill=%22#8b949e%22/%3E%3Crect x=%2212%22 y=%2244%22 width=%2210%22 height=%225%22 rx=%222.5%22 fill=%22#3fb950%22/%3E%3Ccircle cx=%2240%22 cy=%2238%22 r=%2210%22 fill=%22#0d1117%22 stroke=%22#58a6ff%22 stroke-width=%225%22/%3E%3Cpath d=%22M47.5 45.5l7 7%22 stroke=%22#58a6ff%22 stroke-width=%226%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
+<!-- Favicon: files for the published site (Safari needs them), embedded PNG for a downloaded copy -->
+<link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEOUlEQVR4AbxWbYgVVRh+zty59+6ihFqUmWEEhZT7gWhuxFYYbLoFQRAtqJsZiH1AP4pcCty7RoX0I4tAK8k+rAST6o+1YUFFoWW0pRsGKX6xuiIiKt6vvXM8z8ycmePes6Pe9TrsO+c978fzPvPOeWevA+NqzclJTbl8X0su39+cOzfc0peXV0J8LIVJbNYwSiIi0NRXWCiRH3QEVkGgQwhxvRk4Ht3HUpjEZg3W0ng+gZa+woMO5DYIMU076raqGqylSThNb8jJgLexbgXHAHakt+GOnJziiGLxCUDciKt9CTHNRbHbEUK2Xe3auh5r8wxUEZiYBR6dncKK+9yahLnE0IUS1jYSmDE6YG1XBqseTtdUnKSZS4zRuJb9DBKosjdPt5qr4pIMl4phrfT6tjKOn0mCT/YxlxjJUYHXSuDrvyroeKuA1tW1CXOJEZRIvlsJJKdc6M26ANv92JwUKNQzqQtjknY1ExAK9cl7XPyysgGfLMvglc60L9R/VrYlbS4Yo8IS/6wEOEIcJZ5oLdzTTrQJGeDTp7J4/gEXtqdtcIEXOlx8rIgxljljiZUAR4ijpItz5Z52Ar2snnbWTfHz7djv4bOdFV+oM4bC1/HSgjTVMcVKgIm2DNrnz3TwUHPwkk/lga73i1ixqYQ3+8u+UF+0oYgzxQDhkdYU2m+zlvEDrB6OEEfJjwhv3NP++FzV39D27o9l7D0mw128DA5JvPNDOTJ0GTmRMVSsBDhCHCVzDLmnffrkuPU7VetDnKplxz4vst08Jc6JjKFiJRD6rMu1E2KwY6ern14nDRu+6ybGOdqv18smcPBkXHTqNWMD32D4Dhk5urBerQQ4bhw7nv7l97owT/zeo3Fr591qTfexTd+/Q3GO7zRuVgSOG8eOBJ6538UmNfNzwv9bW3aNROnPzU9j5tTqLsy9RaBnYTx+X/4Z50TJoWIlwHEL/dGyYFYwenvUCd/8R8W3T2oENi/PYt3iDF7sSKNHzTz1D7qzcA3k9tuDXD9p1M0Iiz0cN44dLZ565b/+74Ejxz3l7e1l7FFEqFPuVq9icVsKXXelQJ02U54Of9iYNq1bCXDcOHYcw9mvFvDs5yXwo6OT8mrEl6iPzdrtIygFzdAufy2qjptfRBr5OinUTXEk5LBpuFRdNQYf/TaC9jUFLN1YwprvynhN/Y7o/rDk2/hFXP+TYmIAkgBFm1hbdUAMaEMtK5924LCHL36vYMuuCv454kVdIYF1o0gsmuca50MMOAJiXARwkes9RYBEdNh/wx5GwqkUqrYjpFwPKU/pgHqsJLByaxnsRs/WUlBC1WRtZyDXeAAitSyw1u/eP1gBu3HibFDDE6mlrK3OAPB3b/YrD6JTdWIocNfxLqX6LorO3b3Zb1jFJ0Bld2/DtwKNd6q5Xw2J76WUx2kfrzDfx1KYxGYN1qKdch4AAP//EHJo0AAAAAZJREFUAwAOdNOcVumVYgAAAABJRU5ErkJggg==">
+<link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="favicon.ico">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script>/*!
 
 JSZip v3.10.1 - A JavaScript class for generating and reading zip files
@@ -1385,7 +1388,7 @@ body {
 
 <script>
 // ─── Version ─────────────────────────────────────────────────────────────────
-const TOOL_VERSION = '1.34.0';
+const TOOL_VERSION = '1.34.1';
 
 // Parse Netskope R-release tag from version string.
 // The build number / 20 drifts from the real release number (e.g. '143.0.0.2855' gives 142),
